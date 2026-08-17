@@ -1,0 +1,53 @@
+# Troubleshooting
+
+Practical fixes for issues that came up repeatedly during development.
+
+## Backend
+
+**`pytest`/`uvicorn` "not recognized" (Windows PowerShell)**
+Your virtual environment isn't actually active. Look for `(venv)` at the start of your prompt. If it's missing:
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+If that throws an execution-policy error, run once:
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+```
+then retry activation. If packages still aren't found after activating, `pip install -r requirements.txt` probably ran against a different Python — rerun it with the venv active.
+
+**Port 8000 already in use**
+A previous server instance is still running somewhere. Find and stop it, or use a different port: `uvicorn main:app --reload --port 8001`.
+
+**A ticker returns 404**
+Either SEC's live ticker→CIK mapping call failed and the ticker isn't in the built-in fallback list, or the ticker genuinely doesn't exist. Try a well-known ticker first to confirm the mechanism itself works, then pass `cik` manually as an override if you know it (look it up at SEC's [CIK lookup tool](https://www.sec.gov/search-filings/cik-lookup)).
+
+**Response shows demo data even though a key is set**
+Check `demo_mode.market_data_reason` / `demo_mode.financials_reason` in the response (or the dashboard's data-source indicator). Common causes:
+- `no_api_key` — `.env` wasn't picked up; confirm the file is at `backend/.env` (not `.env.example`) and restart the server — env vars are only read at startup
+- `rate_limited` — Alpha Vantage's free tier allows 25 calls/day; this resets daily, not per restart
+- `request_failed` / `fetch_failed` — a network-level failure reaching the provider
+
+**A valuation number looks wildly wrong (e.g. absurdly high or low)**
+This usually means one data source silently failed while another succeeded, at a mismatched scale. The consistency guard in `main.py` is specifically designed to prevent this by forcing both sources into a matched demo scenario if either one is unavailable — if you see this, check that `demo_mode.financials` and `demo_mode.market_data` agree; they always should.
+
+## Frontend
+
+**`npm run dev` / `npm run build` fails on first run with a font-related error**
+The build needs internet access the first time to fetch Google Fonts (Inter, Roboto Mono); they're cached locally after that. Retry once you have a connection.
+
+**CORS error in the browser console**
+The backend wasn't restarted after a code change, or isn't running at all. Restart it (`Ctrl+C`, then `uvicorn main:app --reload --port 8000` again).
+
+**Dashboard stuck on "Loading valuation…"**
+The backend isn't reachable — check its terminal for errors, and confirm it's running on port 8000, and that `frontend/.env.local`'s `NEXT_PUBLIC_API_BASE_URL` points at the right host/port.
+
+**`cd frontend` fails with "path does not exist"**
+You're likely already inside the `frontend` folder. Confirm your current directory before navigating further.
+
+## General
+**Stopping either server:** click into its terminal and press `Ctrl+C`.
+**Force-killing a stuck port (Windows):**
+```powershell
+netstat -ano | findstr :8000
+taskkill /PID <pid_from_above> /F
+```

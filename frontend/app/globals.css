@@ -1,0 +1,231 @@
+@import "tailwindcss";
+
+/* ===========================================================================
+   LUMINA ENGINE — design tokens
+   "Soft modern": deep obsidian/charcoal in dark mode, soft warm paper in
+   light mode, both carrying the same soft-pastel gradient accents and
+   glassmorphism card treatment. Toggled via a `.dark` class on <html>
+   (see components/ThemeProvider.tsx) rather than Tailwind's dark: variant,
+   so every existing bg-card/text-ink/etc. utility just works in both modes.
+   =========================================================================== */
+
+:root {
+  /* ---- Light (default) ---- */
+  --color-canvas: #f7f5f2;
+  --color-card: #ffffff;
+  --color-card-veil: rgba(255, 255, 255, 0.68);
+  --color-border: #e9e4da;
+  --color-ink: #17160f;
+  --color-muted: #79766c;
+  --color-primary: #17160f;
+  --color-primary-ink: #f7f5f2;
+
+  /* soft pastel gradient accents */
+  --color-accent-a: #b9a6ff; /* soft lavender */
+  --color-accent-b: #8fe3c4; /* soft mint */
+  --color-accent-c: #ffb88c; /* soft peach */
+  --color-accent: var(--color-accent-a); /* convenience alias for the primary accent */
+
+  --color-positive: #1e8e5a;
+  --color-negative: #d64545;
+
+  --shadow-glow: 0 0 0 1px rgba(185, 166, 255, 0.15), 0 8px 30px -12px rgba(185, 166, 255, 0.35);
+
+  --background: var(--color-canvas);
+  --foreground: var(--color-ink);
+}
+
+.dark {
+  /* ---- Dark: "soft modern" obsidian/charcoal ---- */
+  --color-canvas: #0a0b0f;
+  --color-card: #14161d;
+  --color-card-veil: rgba(20, 22, 29, 0.6);
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-ink: #f1f1f4;
+  --color-muted: #8b8d97;
+  --color-primary: #f1f1f4;
+  --color-primary-ink: #0a0b0f;
+
+  --color-accent-a: #b9a6ff;
+  --color-accent-b: #8fe3c4;
+  --color-accent-c: #ffb88c;
+  --color-accent: var(--color-accent-a);
+
+  --color-positive: #4ade8f;
+  --color-negative: #ff7b7b;
+
+  --shadow-glow: 0 0 0 1px rgba(185, 166, 255, 0.25), 0 8px 30px -8px rgba(185, 166, 255, 0.25);
+
+  --background: var(--color-canvas);
+  --foreground: var(--color-ink);
+}
+
+@theme inline {
+  --color-canvas: var(--color-canvas);
+  --color-card: var(--color-card);
+  --color-card-veil: var(--color-card-veil);
+  --color-border: var(--color-border);
+  --color-ink: var(--color-ink);
+  --color-muted: var(--color-muted);
+  --color-primary: var(--color-primary);
+  --color-primary-ink: var(--color-primary-ink);
+  --color-accent-a: var(--color-accent-a);
+  --color-accent-b: var(--color-accent-b);
+  --color-accent-c: var(--color-accent-c);
+  --color-accent: var(--color-accent);
+  --color-positive: var(--color-positive);
+  --color-negative: var(--color-negative);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-roboto-mono);
+}
+
+* {
+  transition: background-color 220ms ease, border-color 220ms ease, color 220ms ease;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-data {
+  font-family: var(--font-mono), ui-monospace, "SF Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Hero atmosphere: soft pastel gradient mesh, restrained to one place on
+   the page. Works in both themes since it blends toward --color-canvas. */
+.hero-atmosphere {
+  background:
+    radial-gradient(ellipse 900px 500px at 15% 0%, color-mix(in srgb, var(--color-accent-c) 22%, transparent), transparent 60%),
+    radial-gradient(ellipse 700px 500px at 85% 10%, color-mix(in srgb, var(--color-accent-b) 20%, transparent), transparent 55%),
+    radial-gradient(ellipse 800px 500px at 50% 100%, color-mix(in srgb, var(--color-accent-a) 14%, transparent), transparent 60%),
+    var(--color-canvas);
+}
+
+.pill-nav {
+  background: var(--color-card-veil);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+}
+
+/* Frosted glassmorphism card, used throughout */
+.card {
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -12px rgba(0, 0, 0, 0.12);
+}
+.dark .card {
+  background: color-mix(in srgb, var(--color-card) 80%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Soft glow hover state — used on interactive cards/buttons per the
+   "elegant hover states" requirement */
+.hover-glow {
+  transition: box-shadow 220ms ease, transform 220ms ease, border-color 220ms ease;
+}
+.hover-glow:hover {
+  box-shadow: var(--shadow-glow);
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--color-accent-a) 40%, var(--color-border));
+}
+
+/* Animated underline hover, used on nav links */
+.underline-hover {
+  position: relative;
+}
+.underline-hover::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 100%;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 220ms ease;
+}
+.underline-hover:hover::after {
+  transform: scaleX(1);
+}
+
+/* Slider */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  outline: none;
+  background: linear-gradient(
+    to right,
+    var(--color-accent-a) 0%,
+    var(--color-accent-a) var(--slider-fill, 50%),
+    var(--color-border) var(--slider-fill, 50%),
+    var(--color-border) 100%
+  );
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 2px solid var(--color-accent-a);
+  box-shadow: 0 0 0 0 rgba(185, 166, 255, 0);
+  cursor: pointer;
+  transition: box-shadow 200ms ease, transform 150ms ease;
+}
+input[type="range"]:hover::-webkit-slider-thumb {
+  box-shadow: 0 0 0 6px rgba(185, 166, 255, 0.18);
+  transform: scale(1.1);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 2px solid var(--color-accent-a);
+  cursor: pointer;
+}
+input[type="range"]::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--color-border);
+}
+input[type="range"]::-moz-range-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--color-accent-a);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent-a);
+  outline-offset: 2px;
+}
+
+/* Soft scroll */
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
