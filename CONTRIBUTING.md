@@ -8,8 +8,9 @@ Thanks for your interest — this started as a solo quantitative finance portfol
 3. Create a branch: `git checkout -b feature/short-description` or `fix/short-description`.
 
 ## Before opening a pull request
-- **Backend:** run `pytest test_valuation.py -v` from `backend/` — all 23 tests must pass. New logic (especially anything touching the valuation math) should ship with a regression test, not just a passing existing suite — that's how most of the fixes in [CHANGELOG.md](CHANGELOG.md) were caught in the first place.
-- **Frontend:** run `npm run build` and `npm run lint` from `frontend/` — both must be clean.
+- **Backend:** from `backend/`, with `requirements-dev.txt` installed: `pytest`, `ruff check .` and `ruff format --check .` must all be clean. New logic, especially anything touching the valuation math, ships with a regression test. Parser changes need a golden-file test against a recorded filing (`scripts/record_sec_fixtures.py`) with expected values taken from the 10-K.
+- **Frontend:** from `frontend/`: `npm test`, `npm run lint` and `npm run build` must all be clean.
+- If you change `backend/schemas.py`, update `frontend/types.ts` and `docs/api.md` in the same PR.
 - Keep functions type-hinted (Python) / typed (TypeScript). Backend modules follow PEP 257 docstrings.
 
 ## Commit messages
@@ -22,7 +23,7 @@ test: add regression test for margin floor logic
 ```
 
 ## Reporting issues
-Open a GitHub issue with: what you expected, what happened instead, and — for anything valuation-related — the ticker and slider values you used, since the model's output is highly assumption-sensitive.
+Open a GitHub issue with: what you expected, what happened instead, and, for anything valuation-related, the ticker and assumption values you used (the response's `assumptions` object has them all), since the model's output is highly assumption-sensitive.
 
 ## Scope
-This is a general-purpose operating-company DCF tool. It's intentionally not trying to value banks, REITs, or insurers (different frameworks entirely), and SaaS-style KPI sliders (churn, NRR) are best treated as general growth-quality dials for non-SaaS tickers rather than literal reported figures.
+This is a general-purpose operating-company DCF tool. It's intentionally not trying to value banks, REITs or insurers, which need different frameworks. Planned work is in [docs/audit-and-sentiment-roadmap.md](docs/audit-and-sentiment-roadmap.md).

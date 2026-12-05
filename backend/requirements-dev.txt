@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest>=8.0
+httpx>=0.27
+httpx2>=2.0   # Starlette's TestClient prefers it over plain httpx (Pydantic-maintained fork)
+ruff>=0.6
+pip-audit>=2.7

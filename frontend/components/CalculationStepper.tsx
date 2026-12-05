@@ -1,38 +1,28 @@
 /**
  * components/CalculationStepper.tsx
  *
- * The signature element of this dashboard: a live, step-by-step breakdown
- * of the valuation pipeline — Starting MRR -> Cohort Decay -> FCF
- * Projection -> DCF Discounting -> Monte Carlo Distribution — with real
- * intermediate figures from the backend (see backend/main.py's
- * `PipelineBreakdown`), not illustrative placeholders. Numbering here is
- * earned: this genuinely is a fixed-order data pipeline, not a decorative
- * 01/02/03 treatment.
+ * The valuation, step by step, with the backend's real intermediate
+ * figures (`PipelineBreakdown`): revenue → free cash flow → present value
+ * of the forecast → terminal value → equity bridge → value per share.
+ * Numbering is earned: this is the actual order of the calculation.
  *
- * Values animate smoothly toward each new number (useAnimatedNumber)
- * rather than snapping, and carry a small "~" + dimmed treatment while
- * `isEstimate` is true (the zero-latency client-side preview, ahead of
- * the debounced backend confirmation landing).
+ * Figures from the last confirmed response; while a slider preview is
+ * active they are dimmed and marked "~" until the backend confirms.
  */
 
 "use client";
 
 import { motion } from "framer-motion";
 import { useAnimatedNumber } from "@/hooks/useAnimatedNumber";
-import { PipelineBreakdown, WACCBreakdown } from "@/types";
+import { formatCompactCurrency, formatPercent, formatPrice, formatShares } from "@/lib/format";
+import { AppliedAssumptions, PipelineBreakdown, WACCBreakdown } from "@/types";
 
 interface CalculationStepperProps {
   pipeline: PipelineBreakdown;
   wacc: WACCBreakdown;
-  baseCaseValuePerShare: number;
-  fanChartSpread: { p10: number; p90: number };
+  assumptions: AppliedAssumptions;
+  valuePerShare: number;
   isEstimate: boolean;
-}
-
-function formatCompactCurrency(value: number): string {
-  if (Math.abs(value) >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
-  if (Math.abs(value) >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
-  return `$${value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }
 
 function AnimatedFigure({ value, format }: { value: number; format: (v: number) => string }) {
@@ -40,48 +30,62 @@ function AnimatedFigure({ value, format }: { value: number; format: (v: number) 
   return <>{format(animated)}</>;
 }
 
+const SHARE_SOURCES: Record<PipelineBreakdown["shares_source"], string> = {
+  sec_diluted: "diluted, latest filing",
+  sec_cover_page: "cover page, latest filing",
+  market_data: "market data",
+};
+
 export default function CalculationStepper({
-  pipeline,
+  pipeline: p,
   wacc,
-  baseCaseValuePerShare,
-  fanChartSpread,
+  assumptions,
+  valuePerShare,
   isEstimate,
 }: CalculationStepperProps) {
+  const lastYear = p.base_fiscal_year + p.projection_years;
   const steps = [
     {
       n: "01",
-      label: "Starting MRR",
-      value: pipeline.starting_mrr,
+      label: "Revenue",
+      value: p.final_year_revenue,
       format: formatCompactCurrency,
-      caption: "current book of business",
+      caption: `FY${p.base_fiscal_year} ${formatCompactCurrency(p.base_revenue)} → FY${lastYear}, starting at ${formatPercent(assumptions.near_term_growth)} growth`,
     },
     {
       n: "02",
-      label: "Cohort Decay",
-      value: pipeline.final_year_arr,
+      label: "Free Cash Flow",
+      value: p.final_year_fcf,
       format: formatCompactCurrency,
-      caption: `projected Year-${pipeline.projection_years} ARR`,
+      caption: `FY${lastYear}; margin ${formatPercent(p.starting_fcf_margin)} → ${formatPercent(assumptions.target_fcf_margin)}`,
     },
     {
       n: "03",
-      label: "FCF Projection",
-      value: pipeline.pv_fcf,
+      label: "PV of Forecast",
+      value: p.pv_fcf,
       format: formatCompactCurrency,
-      caption: `PV of ${pipeline.projection_years}-year free cash flow`,
+      caption: `${p.projection_years} years of FCF at ${formatPercent(wacc.wacc, 2)} WACC (mid-year)`,
     },
     {
       n: "04",
-      label: "DCF Discounting",
-      value: baseCaseValuePerShare,
-      format: (v: number) => `$${v.toFixed(2)}`,
-      caption: `at ${(wacc.wacc * 100).toFixed(2)}% WACC · PV terminal ${formatCompactCurrency(pipeline.pv_terminal)}`,
+      label: "PV of Terminal Value",
+      value: p.pv_terminal,
+      format: formatCompactCurrency,
+      caption: `${formatPercent(p.terminal_value_share, 0)} of enterprise value · ${formatPercent(assumptions.terminal_growth)} perpetual growth`,
     },
     {
       n: "05",
-      label: "Monte Carlo Distribution",
-      value: fanChartSpread.p90 - fanChartSpread.p10,
-      format: (v: number) => `± ${formatCompactCurrency(v / 2)}`,
-      caption: `P10 ${formatCompactCurrency(fanChartSpread.p10)} — P90 ${formatCompactCurrency(fanChartSpread.p90)}`,
+      label: "Equity Value",
+      value: p.equity_value,
+      format: formatCompactCurrency,
+      caption: `EV ${formatCompactCurrency(p.enterprise_value)} + cash ${formatCompactCurrency(p.cash_and_investments)} − debt ${formatCompactCurrency(p.total_debt)}${p.minority_interest ? ` − minority ${formatCompactCurrency(p.minority_interest)}` : ""}`,
+    },
+    {
+      n: "06",
+      label: "Per Share",
+      value: valuePerShare,
+      format: formatPrice,
+      caption: `÷ ${formatShares(p.diluted_shares)} shares (${SHARE_SOURCES[p.shares_source]})`,
     },
   ];
 
@@ -98,36 +102,34 @@ export default function CalculationStepper({
         </motion.span>
       </div>
 
-      <div className="relative mt-6 grid grid-cols-1 gap-4 sm:grid-cols-5 sm:gap-0">
-        {/* connecting flow line, desktop only */}
-        <div className="pointer-events-none absolute left-0 right-0 top-[22px] hidden h-px bg-border sm:block" />
-        <motion.div
-          className="pointer-events-none absolute top-[22px] hidden h-px bg-gradient-to-r from-accent/0 via-accent to-accent/0 sm:block"
-          style={{ width: "20%" }}
-          animate={{ left: ["0%", "80%"] }}
-          transition={{ duration: 2.4, repeat: Infinity, ease: "linear" }}
-        />
-
-        {steps.map((step, i) => (
-          <div key={step.n} className={`relative flex flex-col ${i > 0 ? "sm:pl-4" : ""} ${i < steps.length - 1 ? "sm:pr-4" : ""}`}>
-            <div className="flex items-center gap-2">
-              <span className="font-data flex h-6 w-6 items-center justify-center rounded-full border border-border bg-canvas text-[10px] text-muted">
-                {step.n}
-              </span>
-              <span className="text-xs font-medium text-muted">{step.label}</span>
+      <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-3">
+        {steps.map((step) => (
+            <div key={step.n} className="relative flex flex-col">
+              <div className="flex items-center gap-2">
+                <span className="font-data flex h-6 w-6 items-center justify-center rounded-full border border-border bg-canvas text-[10px] text-muted">
+                  {step.n}
+                </span>
+                <span className="text-xs font-medium text-muted">{step.label}</span>
+              </div>
+              <div
+                className={`font-data mt-3 text-xl font-semibold transition-opacity ${
+                  isEstimate ? "text-ink/60" : "text-ink"
+                }`}
+              >
+                {isEstimate && <span className="text-muted">~</span>}
+                <AnimatedFigure value={step.value} format={step.format} />
+              </div>
+              <p className="font-data mt-1 text-[11px] leading-snug text-muted">{step.caption}</p>
             </div>
-            <div
-              className={`font-data mt-3 text-xl font-semibold transition-opacity ${
-                isEstimate ? "text-ink/60" : "text-ink"
-              }`}
-            >
-              {isEstimate && <span className="text-muted">~</span>}
-              <AnimatedFigure value={step.value} format={step.format} />
-            </div>
-            <p className="font-data mt-1 text-[11px] leading-snug text-muted">{step.caption}</p>
-          </div>
         ))}
       </div>
+
+      {p.balance_sheet_as_of && (
+        <p className="mt-5 text-[11px] text-muted">
+          Balance sheet as of {p.balance_sheet_as_of}
+          {p.shares_as_of ? ` · shares as of ${p.shares_as_of}` : ""}.
+        </p>
+      )}
     </div>
   );
 }

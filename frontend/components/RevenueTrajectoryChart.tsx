@@ -1,30 +1,28 @@
 /**
  * components/RevenueTrajectoryChart.tsx
  *
- * The company's actual reported revenue history flowing directly into the
- * model's forward projection — a single connected view of where the
- * historical-CAGR growth anchor came from (see backend's
- * `compute_historical_revenue_cagr`) and where the model projects from
- * there. This is the visual answer to "why does this company's growth
- * assumption look the way it does": historical bars are solid, projected
- * bars are the accent color with a lighter fill, separated by a dashed
- * reference line marking "today."
+ * The company's reported revenue history flowing into the model's forward
+ * projection: where the default growth assumption comes from (the
+ * recency-weighted growth anchor, backend `compute_growth_anchor`) and
+ * where the model takes it. Historical bars are solid, projected bars use
+ * the accent color with a lighter fill, separated by a dashed line at
+ * "today".
  */
 
 "use client";
 
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { formatCompactCurrency, formatPercent } from "@/lib/format";
 import { TrajectoryPoint } from "@/types";
 
 interface RevenueTrajectoryChartProps {
   trajectory: TrajectoryPoint[];
+  growthAnchor: number;
   historicalRevenueCagr: number;
 }
 
 function formatCurrency(value: number): string {
-  if (Math.abs(value) >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(1)}B`;
-  if (Math.abs(value) >= 1_000_000) return `$${(value / 1_000_000).toFixed(0)}M`;
-  return `$${value.toLocaleString()}`;
+  return formatCompactCurrency(value, 0);
 }
 
 interface TooltipPayloadItem {
@@ -40,12 +38,21 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: Toolti
       <div className="text-muted">
         {point.year_label} {point.is_projected ? "(projected)" : "(actual)"}
       </div>
-      <div className="font-data mt-0.5 text-ink">{formatCurrency(point.revenue)}</div>
+      <div className="font-data mt-0.5 text-ink">Revenue {formatCompactCurrency(point.revenue)}</div>
+      {point.free_cash_flow !== null && (
+        <div className="font-data mt-0.5 text-muted">
+          FCF {formatCompactCurrency(point.free_cash_flow)} ({formatPercent(point.free_cash_flow / point.revenue)})
+        </div>
+      )}
     </div>
   );
 }
 
-export default function RevenueTrajectoryChart({ trajectory, historicalRevenueCagr }: RevenueTrajectoryChartProps) {
+export default function RevenueTrajectoryChart({
+  trajectory,
+  growthAnchor,
+  historicalRevenueCagr,
+}: RevenueTrajectoryChartProps) {
   const lastHistoricalIndex = trajectory.filter((p) => !p.is_projected).length - 1;
   const todayLabel = trajectory[lastHistoricalIndex]?.year_label;
 
@@ -57,8 +64,10 @@ export default function RevenueTrajectoryChart({ trajectory, historicalRevenueCa
           <p className="mt-1 text-[11px] text-muted">Reported history flowing into the model&apos;s forward projection</p>
         </div>
         <div className="text-right">
-          <div className="font-data text-lg font-semibold text-ink">{(historicalRevenueCagr * 100).toFixed(1)}%</div>
-          <div className="text-[11px] text-muted">historical CAGR</div>
+          <div className="font-data text-lg font-semibold text-ink">{formatPercent(growthAnchor)}</div>
+          <div className="text-[11px] text-muted">
+            recent growth (weighted) · CAGR {formatPercent(historicalRevenueCagr)}
+          </div>
         </div>
       </div>
 

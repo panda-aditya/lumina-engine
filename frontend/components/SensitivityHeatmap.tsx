@@ -27,7 +27,7 @@ interface SensitivityHeatmapProps {
 }
 
 function formatCurrency(value: number): string {
-  return `$${value.toFixed(0)}`;
+  return `${value < 0 ? "-" : ""}$${Math.abs(value).toFixed(0)}`;
 }
 
 function cellColor(valuePerShare: number, currentPrice: number): { background: string; color: string } {

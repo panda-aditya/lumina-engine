@@ -1,73 +1,82 @@
 /**
  * components/ControlPanel.tsx
  *
- * Sliders for Target FCF Margin, Gross Churn, and Terminal Growth, plus
- * the Ticker Symbol input. CIK is no longer a field here — the backend
- * resolves it automatically from the ticker.
+ * Ticker input plus the assumption sliders: near-term revenue growth,
+ * target FCF margin and terminal growth, and whether stock-based
+ * compensation counts as a cost.
  *
- * API keys are NOT entered here anymore. They live in the backend's own
- * environment (see backend/.env.example) — this panel just shows whether
- * the backend has them configured, via GET /api/config, so "why is this
- * demo data" is always answerable without the user needing to manage
- * secrets in the browser at all.
+ * Growth and margin start at the company's own defaults (from its filings,
+ * reported by the backend in `company_defaults`), not at generic numbers:
+ * an untouched slider is `null` in state and shows the company default.
+ * Moving it sets an explicit value; "Reset" returns to the defaults. The
+ * slider range always includes the company default, however extreme.
  *
- * Every slider drag updates parent state immediately (driving the
- * zero-latency preview in page.tsx), while the backend recalculation is
- * debounced 300ms — see hooks/useDebouncedValue.ts.
+ * API keys are not entered here. They live in the backend's environment;
+ * this panel only shows whether they're configured (GET /api/config).
  */
 
 "use client";
 
+import { FormEvent, useState } from "react";
 import useSWR from "swr";
 import { motion } from "framer-motion";
 import { fetchConfigStatus } from "@/lib/api";
-import { AssumptionInputs } from "@/types";
+import { resolveAssumptions } from "@/lib/preview";
+import { formatPercent } from "@/lib/format";
+import { AssumptionInputs, ValuationResponse } from "@/types";
 
 interface ControlPanelProps {
+  ticker: string;
+  onTickerSubmit: (next: string) => void;
   values: AssumptionInputs;
   onChange: (next: AssumptionInputs) => void;
-  ticker: string;
-  onTickerChange: (next: string) => void;
+  onReset: () => void;
+  confirmed: ValuationResponse | null;
   isRecalculating: boolean;
 }
 
+type SliderKey = "near_term_growth" | "target_fcf_margin" | "terminal_growth";
+
 interface SliderConfig {
-  key: keyof AssumptionInputs;
+  key: SliderKey;
   label: string;
   min: number;
   max: number;
   step: number;
-  format: (v: number) => string;
   helpText: string;
+  defaultCaption: (confirmed: ValuationResponse) => string;
 }
 
 const SLIDERS: SliderConfig[] = [
   {
-    key: "target_fcf_margin",
-    label: "Target FCF Margin",
-    min: -0.1,
-    max: 0.45,
+    key: "near_term_growth",
+    label: "Near-term Revenue Growth",
+    min: -0.3,
+    max: 0.8,
     step: 0.005,
-    format: (v) => `${(v * 100).toFixed(1)}%`,
-    helpText: "Steady-state free cash flow margin the model ramps toward.",
+    helpText: "Next year's growth; fades linearly to terminal growth by the end of the forecast.",
+    defaultCaption: (c) => `Company default ${formatPercent(c.company_defaults.near_term_growth)} (recent growth)`,
   },
   {
-    key: "gross_churn_annual",
-    label: "Gross Churn Rate",
-    min: 0.0,
-    max: 0.3,
+    key: "target_fcf_margin",
+    label: "Target FCF Margin",
+    min: -0.3,
+    max: 0.6,
     step: 0.005,
-    format: (v) => `${(v * 100).toFixed(1)}%`,
-    helpText: "Annual logo churn — drives the cohort retention curve.",
+    helpText: "Free cash flow margin reached in the final forecast year, moving linearly from today's.",
+    defaultCaption: (c) =>
+      c.company_defaults.target_fcf_margin_source === "current"
+        ? `Company default ${formatPercent(c.company_defaults.target_fcf_margin)} (current margin)`
+        : `Generic default ${formatPercent(c.company_defaults.target_fcf_margin)} (no positive FCF history)`,
   },
   {
     key: "terminal_growth",
-    label: "Terminal Growth Rate",
-    min: 0.0,
+    label: "Terminal Growth",
+    min: -0.01,
     max: 0.05,
-    step: 0.001,
-    format: (v) => `${(v * 100).toFixed(1)}%`,
-    helpText: "Perpetuity growth rate used in the DCF terminal value.",
+    step: 0.0025,
+    helpText: "Perpetual growth after the forecast window (Gordon growth terminal value).",
+    defaultCaption: () => "Default 2.5% (long-run nominal growth)",
   },
 ];
 
@@ -80,15 +89,30 @@ function StatusDot({ configured }: { configured: boolean }) {
   );
 }
 
-export default function ControlPanel({ values, onChange, ticker, onTickerChange, isRecalculating }: ControlPanelProps) {
-  // Rarely changes, so a long refresh interval is plenty — this just
-  // reflects whatever's in the backend's .env at startup.
+export default function ControlPanel({
+  ticker,
+  onTickerSubmit,
+  values,
+  onChange,
+  onReset,
+  confirmed,
+  isRecalculating,
+}: ControlPanelProps) {
+  const [draftTicker, setDraftTicker] = useState(ticker);
   const { data: configStatus } = useSWR("config-status", () => fetchConfigStatus(), {
     refreshInterval: 60_000,
   });
 
-  function handleSliderChange(key: keyof AssumptionInputs, raw: string) {
-    onChange({ ...values, [key]: parseFloat(raw) });
+  const resolved = confirmed ? resolveAssumptions(values, confirmed) : null;
+  const isCustomized =
+    values.near_term_growth !== null ||
+    values.target_fcf_margin !== null ||
+    values.terminal_growth !== 0.025 ||
+    !values.treat_sbc_as_expense;
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    onTickerSubmit(draftTicker);
   }
 
   return (
@@ -116,17 +140,31 @@ export default function ControlPanel({ values, onChange, ticker, onTickerChange,
         </motion.span>
       </div>
 
-      <label className="mt-4 flex flex-col gap-1.5">
-        <span className="text-xs text-muted">Ticker Symbol</span>
-        <input
-          value={ticker}
-          onChange={(e) => onTickerChange(e.target.value.toUpperCase())}
-          className="font-data rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-ink outline-none transition-colors focus:border-[var(--color-accent-a)]"
-          placeholder="DDOG"
-          spellCheck={false}
-        />
-        <span className="text-[11px] text-muted">CIK resolves automatically — no lookup needed.</span>
-      </label>
+      <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-1.5">
+        <label htmlFor="ticker" className="text-xs text-muted">
+          Ticker Symbol
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="ticker"
+            value={draftTicker}
+            onChange={(e) => setDraftTicker(e.target.value.toUpperCase())}
+            className="font-data min-w-0 flex-1 rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-ink outline-none transition-colors focus:border-[var(--color-accent-a)]"
+            placeholder="DDOG"
+            maxLength={10}
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <button
+            type="submit"
+            className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-ink disabled:opacity-40"
+            disabled={!draftTicker.trim() || draftTicker.trim() === ticker}
+          >
+            Value
+          </button>
+        </div>
+        <span className="text-[11px] text-muted">Press Enter to load. CIK resolves automatically.</span>
+      </form>
 
       <div className="mt-4 rounded-lg border border-border bg-canvas px-3 py-2.5">
         <div className="text-[11px] font-medium uppercase tracking-wide text-muted">Backend data sources</div>
@@ -154,40 +192,78 @@ export default function ControlPanel({ values, onChange, ticker, onTickerChange,
 
       <div className="mt-6 h-px w-full bg-border" />
 
-      <div className="mt-6 flex flex-col gap-6">
-        {SLIDERS.map((slider) => {
-          const value = values[slider.key];
-          const fillPercent = ((value - slider.min) / (slider.max - slider.min)) * 100;
-          return (
-            <div key={slider.key}>
-              <div className="flex items-baseline justify-between">
-                <span className="underline-hover text-sm text-ink">{slider.label}</span>
-                <motion.span
-                  key={value}
-                  initial={{ opacity: 0.4, y: -2 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.15 }}
-                  className="font-data text-sm font-semibold text-ink"
-                >
-                  {slider.format(value)}
-                </motion.span>
+      {!resolved || !confirmed ? (
+        <p className="mt-6 text-xs text-muted">Sliders unlock once a valuation loads.</p>
+      ) : (
+        <div className="mt-6 flex flex-col gap-6">
+          {SLIDERS.map((slider) => {
+            const value = resolved[slider.key];
+            // Widen the range to include the company default, so it stays fixed while dragging.
+            const companyDefault =
+              slider.key === "terminal_growth" ? value : confirmed.company_defaults[slider.key];
+            const min = Math.min(slider.min, Math.floor(Math.min(companyDefault, value) * 100) / 100);
+            const max = Math.max(slider.max, Math.ceil(Math.max(companyDefault, value) * 100) / 100);
+            const fillPercent = ((value - min) / (max - min)) * 100;
+            return (
+              <div key={slider.key}>
+                <div className="flex items-baseline justify-between">
+                  <span className="underline-hover text-sm text-ink">{slider.label}</span>
+                  <motion.span
+                    key={value}
+                    initial={{ opacity: 0.4, y: -2 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.15 }}
+                    className="font-data text-sm font-semibold text-ink"
+                  >
+                    {formatPercent(value)}
+                  </motion.span>
+                </div>
+                <input
+                  type="range"
+                  min={min}
+                  max={max}
+                  step={slider.step}
+                  value={value}
+                  onChange={(e) => onChange({ ...values, [slider.key]: parseFloat(e.target.value) })}
+                  style={{ ["--slider-fill" as string]: `${fillPercent}%` }}
+                  className="mt-3"
+                  aria-label={slider.label}
+                />
+                <p className="mt-2 text-[11px] leading-snug text-muted">{slider.helpText}</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-muted">{slider.defaultCaption(confirmed)}</p>
               </div>
-              <input
-                type="range"
-                min={slider.min}
-                max={slider.max}
-                step={slider.step}
-                value={value}
-                onChange={(e) => handleSliderChange(slider.key, e.target.value)}
-                style={{ ["--slider-fill" as string]: `${fillPercent}%` }}
-                className="mt-3"
-                aria-label={slider.label}
-              />
-              <p className="mt-2 text-[11px] leading-snug text-muted">{slider.helpText}</p>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+
+          <label className="flex items-start gap-2.5 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={values.treat_sbc_as_expense}
+              onChange={(e) => onChange({ ...values, treat_sbc_as_expense: e.target.checked })}
+              className="mt-1"
+            />
+            <span>
+              Count stock-based compensation as a cost
+              <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+                SBC is paid in dilution rather than cash; the model uses today&apos;s share count, so leaving it
+                out would count that cost nowhere.
+              </span>
+            </span>
+          </label>
+
+          <div className="flex items-center justify-between text-[11px] text-muted">
+            <span>{confirmed.assumptions.projection_years}-year forecast (set by growth)</span>
+            <button
+              type="button"
+              onClick={onReset}
+              disabled={!isCustomized}
+              className="underline-hover text-ink disabled:cursor-default disabled:text-muted disabled:no-underline"
+            >
+              Reset to company defaults
+            </button>
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 }

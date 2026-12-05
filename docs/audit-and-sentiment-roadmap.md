@@ -11,6 +11,17 @@ The short version: the current model has several correctness bugs that would dis
 
 ---
 
+## Status
+
+**Phase 0 is done** (see [CHANGELOG.md](../CHANGELOG.md)). Findings C1–C10, S1–S4, M1, M4, M5 and M7 are fixed, each with a regression test, and the backend engineering items in §1.4 are addressed. M2 and M3 are partly done: the recency-weighted growth anchor and market-value debt weights are in; the base-rate growth fade and regime-driven ERP come with Phases 2 and 4. M6 and M8 are still open. S5 (request-cost limits) matters only once the API is deployed publicly.
+
+Where the implementation differs from the plan below:
+- The 3× truncation heuristic was kept, as a warning-raising backstop against inconsistent early XBRL data, rather than removed. With the parser fixed it no longer fires on any of the five golden-file companies.
+- Demo fallbacks are cached for 30 seconds instead of never, so an outage doesn't send every request to a failing vendor.
+- `mypy` and Playwright (Phase 6) are not in CI yet; ruff, pytest, Vitest and dependency audits are.
+
+---
+
 ## How this audit was done
 
 - Every tracked file was read: backend, frontend, docs, CI, config.

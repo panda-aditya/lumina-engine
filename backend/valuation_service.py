@@ -1,0 +1,408 @@
+"""
+valuation_service.py
+
+Turns fetched data (financial history, market snapshot, risk-free rate)
+plus a request's assumptions into a `ValuationResponse`. There is no I/O
+here: main.py fetches and caches the data, and tests drive this module
+directly with recorded SEC filings.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from api_clients import AlphaVantageClient, MarketSnapshot, SECEdgarClient
+from financial_models import (
+    DEFAULT_DEBT_WEIGHT,
+    DEFAULT_EQUITY_RISK_PREMIUM,
+    DEFAULT_TAX_RATE,
+    calculate_wacc,
+    market_debt_weight,
+    pre_tax_cost_of_debt,
+)
+from monte_carlo import DiscountRateSpec, MonteCarloSimulator, UncertaintySpec, margin_uncertainty
+from schemas import (
+    AppliedAssumptions,
+    CompanyDefaults,
+    CompanyMetrics,
+    DemoModeFlags,
+    FanChartPoint,
+    HistoricalFinancials,
+    MarketExpectations,
+    MonteCarloSummary,
+    PipelineBreakdown,
+    Sensitivities,
+    SensitivityPoint,
+    TrajectoryPoint,
+    ValuationCrossCheck,
+    ValuationRequest,
+    ValuationResponse,
+    WACCBreakdown,
+)
+from sec_parser import FinancialHistory
+from valuation_engine import (
+    DEFAULT_EV_REVENUE_EXIT_MULTIPLE,
+    CompanyInputs,
+    compute_adaptive_projection_years,
+    compute_fcf_profile,
+    compute_growth_anchor,
+    compute_growth_volatility,
+    compute_historical_revenue_cagr,
+    compute_margin_volatility,
+    compute_sensitivities,
+    default_target_margin,
+    exit_multiple_value_per_share,
+    run_dcf,
+    solve_implied_near_term_growth,
+    solve_implied_target_margin,
+    yoy_growth_rates,
+)
+
+# Betas outside this band (thin trading, negative betas) give discount
+# rates no DCF should use; the reported value is kept for display.
+BETA_BOUNDS = (0.3, 3.0)
+# The Gordon terminal value needs WACC comfortably above terminal growth.
+MIN_WACC_TERMINAL_SPREAD = 0.01
+# Market share count vs. SEC share count outside this band suggests a
+# split since the latest filing.
+SHARE_MISMATCH_BAND = (0.6, 1.67)
+
+
+class ValuationInputError(ValueError):
+    """The inputs can't produce a meaningful valuation (HTTP 422)."""
+
+
+@dataclass(frozen=True)
+class ResolvedShares:
+    shares: float
+    source: str
+    as_of: str | None
+
+
+def reconcile_sources(financials: FinancialHistory, market: MarketSnapshot) -> tuple[FinancialHistory, MarketSnapshot]:
+    """If exactly one source fell back to demo data, switches both to the
+    matched demo company. Mixing one company's real filings with another
+    (fictional) company's price and share count produces nonsense — this
+    is how an earlier version valued MSFT at $18,000 a share. The reason
+    that triggered the switch is carried over to both flags."""
+    if financials.is_demo_data == market.is_demo_data:
+        return financials, market
+    reason = financials.demo_reason if financials.is_demo_data else market.demo_reason
+    return (
+        SECEdgarClient.demo_financial_history(reason=reason or "fetch_failed"),
+        AlphaVantageClient.demo_market_snapshot(reason=reason or "no_api_key"),
+    )
+
+
+def resolve_shares(financials: FinancialHistory, market: MarketSnapshot, warnings: list[str]) -> ResolvedShares:
+    """Diluted shares from the latest filing, unless the market's current
+    count disagrees by more than a split-sized factor."""
+    sec = financials.diluted_shares
+    sec_source = financials.shares_source or "sec_diluted"
+    mkt = market.shares_outstanding if market.shares_outstanding and market.shares_outstanding > 0 else None
+
+    if sec and mkt and not market.is_demo_data:
+        ratio = mkt / sec
+        if not (SHARE_MISMATCH_BAND[0] <= ratio <= SHARE_MISMATCH_BAND[1]):
+            warnings.append(
+                f"The market's share count ({mkt:,.0f}) differs from the latest filing's ({sec:,.0f}) by "
+                f"{ratio:.2f}x — likely a stock split since that filing; the market's count is used."
+            )
+            return ResolvedShares(mkt, "market_data", market.price_as_of_date)
+    if sec:
+        return ResolvedShares(sec, sec_source, financials.shares_as_of)
+    if mkt:
+        warnings.append("No diluted share count in SEC filings; the market data's basic share count is used.")
+        return ResolvedShares(mkt, "market_data", market.price_as_of_date)
+    raise ValuationInputError("No share count is available for this company.")
+
+
+def _finite(value: float, fallback: float = 0.0) -> float:
+    value = float(value)
+    return value if math.isfinite(value) else fallback
+
+
+def _sensitivity_grid(
+    company: CompanyInputs,
+    near_term_growth: float,
+    target_margin: float,
+    center_wacc: float,
+    center_terminal: float,
+    years: int,
+) -> list[SensitivityPoint]:
+    """Value per share over WACC ± 2 points x terminal growth ± 1 point,
+    every cell from one vectorized DCF run. Cells where WACC isn't at least
+    MIN_WACC_TERMINAL_SPREAD above terminal growth are omitted."""
+    waccs = center_wacc + np.linspace(-0.02, 0.02, 5)
+    terminals = center_terminal + np.linspace(-0.01, 0.01, 5)
+    w, g = (a.ravel() for a in np.meshgrid(waccs, terminals))
+    keep = (w - g >= MIN_WACC_TERMINAL_SPREAD) & (w > 0.0)
+    w, g = w[keep], g[keep]
+    if w.size == 0:
+        return []
+    values = run_dcf(company, near_term_growth, target_margin, g, w, years).value_per_share
+    return [
+        SensitivityPoint(wacc=float(wi), terminal_growth=float(gi), value_per_share=float(v))
+        for wi, gi, v in zip(w, g, values, strict=True)
+        if math.isfinite(v)
+    ]
+
+
+def build_valuation(
+    ticker: str,
+    financials: FinancialHistory,
+    market: MarketSnapshot,
+    risk_free_rate: float,
+    risk_free_rate_is_demo: bool,
+    request: ValuationRequest,
+) -> ValuationResponse:
+    """Runs the full valuation. Raises `ValuationInputError` when the data
+    can't support one."""
+    financials, market = reconcile_sources(financials, market)
+    warnings = list(financials.warnings)
+
+    if not financials.revenue or financials.revenue[-1] <= 0:
+        raise ValuationInputError("No usable revenue data is available for this company.")
+    if not market.price or market.price <= 0:
+        raise ValuationInputError("No usable market price is available for this ticker.")
+
+    shares = resolve_shares(financials, market, warnings)
+    balance = financials.balance_sheet
+    cash = balance.cash_and_investments if balance else 0.0
+    debt = balance.total_debt if balance else 0.0
+    minority = balance.minority_interest if balance else 0.0
+
+    # --- Company-specific defaults -----------------------------------------
+    revenue = financials.revenue
+    profile = compute_fcf_profile(financials, treat_sbc_as_expense=request.treat_sbc_as_expense)
+    growth_anchor = compute_growth_anchor(revenue)
+    default_margin, default_margin_source = default_target_margin(profile.current_margin)
+    default_years = compute_adaptive_projection_years(growth_anchor)
+
+    near_term_growth = request.near_term_growth if request.near_term_growth is not None else growth_anchor
+    target_margin = request.target_fcf_margin if request.target_fcf_margin is not None else default_margin
+    years = request.projection_years or default_years
+    terminal_growth = request.terminal_growth
+
+    if request.target_fcf_margin is None and default_margin_source == "generic_default":
+        warnings.append(
+            "This company has no positive free cash flow history, so the target FCF margin defaults to a generic "
+            f"{default_margin:.0%}. Set it explicitly to reflect your view."
+        )
+    if profile.basis == "nopat_proxy":
+        warnings.append("Cash flows aren't reported; free cash flow is approximated by after-tax operating income.")
+
+    if profile.current_margin is not None:
+        starting_margin = profile.current_margin
+    else:
+        starting_margin = target_margin
+        warnings.append("No usable cash-flow history: the margin path starts at the target margin.")
+
+    # --- Discount rate -----------------------------------------------------
+    beta = float(np.clip(market.beta, *BETA_BOUNDS))
+    if beta != market.beta:
+        warnings.append(
+            f"Reported beta {market.beta:.2f} is outside [{BETA_BOUNDS[0]}, {BETA_BOUNDS[1]}]; {beta:.2f} is used "
+            "for the discount rate."
+        )
+    equity_market_value = market.price * shares.shares
+    debt_weight = market_debt_weight(equity_market_value, debt) if balance else DEFAULT_DEBT_WEIGHT
+    cost_of_debt = pre_tax_cost_of_debt(risk_free_rate)
+    wacc = calculate_wacc(
+        risk_free_rate,
+        beta,
+        DEFAULT_EQUITY_RISK_PREMIUM,
+        debt_weight=debt_weight,
+        cost_of_debt=cost_of_debt,
+        tax_rate=DEFAULT_TAX_RATE,
+    )
+    if wacc.wacc - terminal_growth < MIN_WACC_TERMINAL_SPREAD:
+        raise ValuationInputError(
+            f"Terminal growth ({terminal_growth:.2%}) must be at least {MIN_WACC_TERMINAL_SPREAD:.0%} below "
+            f"WACC ({wacc.wacc:.2%})."
+        )
+
+    # --- Base case -----------------------------------------------------------
+    company = CompanyInputs(
+        base_revenue=revenue[-1],
+        starting_margin=starting_margin,
+        net_cash=cash - debt - minority,
+        shares=shares.shares,
+    )
+    base = run_dcf(company, near_term_growth, target_margin, terminal_growth, wacc.wacc, years)
+    base_value = float(base.value_per_share[0])
+    exit_value = float(
+        exit_multiple_value_per_share(company, base, wacc.wacc, years, DEFAULT_EV_REVENUE_EXIT_MULTIPLE)[0]
+    )
+    enterprise_value = float(base.enterprise_value[0])
+    pv_terminal = float(base.pv_terminal[0])
+
+    # --- Monte Carlo -------------------------------------------------------
+    uncertainty = UncertaintySpec(
+        growth_sd=compute_growth_volatility(revenue),
+        margin_sd=margin_uncertainty(starting_margin, target_margin, compute_margin_volatility(profile.margins)),
+    )
+    simulator = MonteCarloSimulator(
+        company,
+        DiscountRateSpec(
+            risk_free_rate=risk_free_rate,
+            equity_risk_premium=DEFAULT_EQUITY_RISK_PREMIUM,
+            debt_weight=debt_weight,
+            cost_of_debt=cost_of_debt,
+            tax_rate=DEFAULT_TAX_RATE,
+        ),
+        beta=beta,
+        years=years,
+    )
+    mc = simulator.run(request.n_trials, near_term_growth, target_margin, terminal_growth, uncertainty)
+
+    # --- Reverse DCF and local sensitivities -------------------------------
+    implied_growth = solve_implied_near_term_growth(
+        company, market.price, target_margin, terminal_growth, wacc.wacc, years
+    )
+    implied_margin = solve_implied_target_margin(
+        company, market.price, near_term_growth, terminal_growth, wacc.wacc, years
+    )
+    sens = compute_sensitivities(company, near_term_growth, target_margin, terminal_growth, wacc.wacc, years)
+
+    # --- Presentation ------------------------------------------------------
+    market_ev = equity_market_value + debt + minority - cash
+    growth_rates = yoy_growth_rates(revenue)
+    recent_growth = growth_rates[-1] if growth_rates else None
+    rule_of_40 = (
+        (recent_growth + profile.current_margin) * 100
+        if recent_growth is not None and profile.current_margin is not None
+        else None
+    )
+    base_year = financials.fiscal_years[-1]
+
+    trajectory = [
+        TrajectoryPoint(year_label=str(fy), revenue=rev, free_cash_flow=fcf, is_projected=False)
+        for fy, rev, fcf in zip(financials.fiscal_years, revenue, profile.fcf, strict=True)
+    ]
+    trajectory += [
+        TrajectoryPoint(
+            year_label=f"{base_year + t + 1}E",
+            revenue=float(base.revenue[0, t]),
+            free_cash_flow=float(base.fcf[0, t]),
+            is_projected=True,
+        )
+        for t in range(years)
+    ]
+
+    return ValuationResponse(
+        ticker=ticker,
+        company_name=financials.company_name,
+        company_current_price=market.price,
+        price_as_of_date=market.price_as_of_date,
+        demo_mode=DemoModeFlags(
+            financials=financials.is_demo_data,
+            market_data=market.is_demo_data,
+            risk_free_rate=risk_free_rate_is_demo,
+            market_data_reason=market.demo_reason,
+            financials_reason=financials.demo_reason,
+        ),
+        assumptions=AppliedAssumptions(
+            near_term_growth=near_term_growth,
+            near_term_growth_source="user" if request.near_term_growth is not None else "company_history",
+            target_fcf_margin=target_margin,
+            target_fcf_margin_source="user" if request.target_fcf_margin is not None else default_margin_source,
+            terminal_growth=terminal_growth,
+            projection_years=years,
+            projection_years_source="user" if request.projection_years else "adaptive",
+            treat_sbc_as_expense=request.treat_sbc_as_expense,
+            n_trials=request.n_trials,
+        ),
+        company_defaults=CompanyDefaults(
+            near_term_growth=growth_anchor,
+            target_fcf_margin=default_margin,
+            target_fcf_margin_source=default_margin_source,
+            projection_years=default_years,
+        ),
+        wacc=WACCBreakdown(
+            wacc=wacc.wacc,
+            cost_of_equity=wacc.cost_of_equity,
+            cost_of_debt_pre_tax=cost_of_debt,
+            cost_of_debt_after_tax=wacc.cost_of_debt_after_tax,
+            risk_free_rate=wacc.risk_free_rate,
+            beta=beta,
+            reported_beta=market.beta,
+            equity_risk_premium=wacc.equity_risk_premium,
+            debt_weight=wacc.debt_weight,
+            equity_weight=wacc.equity_weight,
+        ),
+        metrics=CompanyMetrics(
+            recent_revenue_growth=recent_growth,
+            historical_revenue_cagr=compute_historical_revenue_cagr(revenue),
+            growth_anchor=growth_anchor,
+            growth_volatility=uncertainty.growth_sd,
+            current_fcf_margin=profile.current_margin,
+            fcf_basis=profile.basis,
+            rule_of_40=rule_of_40,
+        ),
+        base_case_value_per_share=base_value,
+        implied_margin_of_safety=(base_value - market.price) / market.price,
+        fan_chart=[
+            FanChartPoint(percentile=k, value_per_share=_finite(v, base_value)) for k, v in mc.percentiles.items()
+        ],
+        monte_carlo=MonteCarloSummary(
+            n_trials=request.n_trials,
+            n_valid=mc.n_valid,
+            growth_sd=uncertainty.growth_sd,
+            margin_sd=uncertainty.margin_sd,
+            beta_sd=uncertainty.beta_sd,
+            terminal_growth_sd=uncertainty.terminal_growth_sd,
+        ),
+        pipeline=PipelineBreakdown(
+            base_revenue=revenue[-1],
+            base_fiscal_year=base_year,
+            final_year_revenue=float(base.revenue[0, -1]),
+            starting_fcf_margin=starting_margin,
+            final_year_fcf=float(base.fcf[0, -1]),
+            projection_years=years,
+            pv_fcf=float(base.pv_fcf[0]),
+            terminal_value=float(base.terminal_value[0]),
+            pv_terminal=pv_terminal,
+            terminal_value_share=_finite(pv_terminal / enterprise_value) if enterprise_value else 0.0,
+            enterprise_value=enterprise_value,
+            cash_and_investments=cash,
+            total_debt=debt,
+            minority_interest=minority,
+            balance_sheet_as_of=balance.as_of if balance else None,
+            equity_value=float(base.equity_value[0]),
+            diluted_shares=shares.shares,
+            shares_source=shares.source,  # type: ignore[arg-type]
+            shares_as_of=shares.as_of,
+        ),
+        cross_check=ValuationCrossCheck(
+            gordon_growth_value_per_share=base_value,
+            exit_multiple_value_per_share=exit_value,
+            exit_multiple_assumed=DEFAULT_EV_REVENUE_EXIT_MULTIPLE,
+            current_market_enterprise_value=market_ev,
+            current_market_ev_revenue_multiple=market_ev / revenue[-1],
+        ),
+        market_expectations=MarketExpectations(
+            implied_near_term_growth=implied_growth,
+            implied_target_margin=implied_margin,
+        ),
+        historical_financials=HistoricalFinancials(
+            fiscal_years=financials.fiscal_years,
+            period_ends=financials.period_ends,
+            revenue=revenue,
+            operating_income=financials.operating_income,
+            free_cash_flow=profile.fcf,
+            fcf_margin=profile.margins,
+            historical_revenue_cagr=compute_historical_revenue_cagr(revenue),
+        ),
+        trajectory=trajectory,
+        sensitivity_grid=_sensitivity_grid(company, near_term_growth, target_margin, wacc.wacc, terminal_growth, years),
+        sensitivities=Sensitivities(
+            near_term_growth=sens.near_term_growth,
+            target_fcf_margin=sens.target_margin,
+            terminal_growth=sens.terminal_growth,
+        ),
+        data_warnings=warnings,
+    )

@@ -33,11 +33,23 @@ export async function fetchValuation(
   });
 
   if (!res.ok) {
-    const detail = await res.json().catch(() => null);
-    throw new ApiError(detail?.detail ?? `Request failed with status ${res.status}`, res.status);
+    const body = await res.json().catch(() => null);
+    throw new ApiError(errorDetail(body?.detail) ?? `Request failed with status ${res.status}`, res.status);
   }
 
   return res.json();
+}
+
+/** FastAPI sends `detail` as a string for HTTPException and as a list of
+ * `{loc, msg}` objects for request-validation errors. */
+function errorDetail(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as { loc?: unknown[]; msg?: string };
+    const field = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : null;
+    return `Invalid ${field ?? "request"}: ${first.msg ?? "validation failed"}`;
+  }
+  return null;
 }
 
 /** Whether the backend has live-data API keys configured — keys themselves

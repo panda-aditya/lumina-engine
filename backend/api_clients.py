@@ -1,13 +1,18 @@
 """
 api_clients.py
 
-External data clients for the SaaS MRR Valuation Modeler backend.
+External data clients: SEC EDGAR (financials, balance sheet, shares), Alpha
+Vantage (price, market cap, beta), FRED (risk-free rate) and SEC's
+ticker -> CIK map.
 
 Each client fetches from a live source and falls back to documented,
 clearly-flagged synthetic data if the live call fails (missing key, rate
-limit, network error, bad ticker/CIK). Every fallback is logged and surfaced
-back to the caller (via an `is_demo_data` flag) so the frontend can display
-a "demo mode" badge instead of silently showing wrong numbers.
+limit, network error, bad ticker/CIK). Every fallback carries an
+`is_demo_data` flag and a specific reason, so the frontend can say *why*
+it's showing demo data instead of silently showing wrong numbers.
+
+Failures are logged through `http_utils.describe_error()`, which redacts
+API keys: `requests` exceptions embed the full URL, query string included.
 """
 
 from __future__ import annotations
@@ -15,58 +20,36 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import Optional
 
 import requests
 
+from http_utils import describe_error, install_redaction
+from sec_parser import BalanceSheet, FinancialHistory, parse_company_facts
+
 logger = logging.getLogger("api_clients")
+install_redaction("api_clients", "urllib3", "requests")
+
+__all__ = [
+    "AlphaVantageClient",
+    "BalanceSheet",
+    "FREDClient",
+    "FinancialHistory",
+    "MarketSnapshot",
+    "SECEdgarClient",
+    "TickerCIKClient",
+]
 
 
 # ---------------------------------------------------------------------------
 # SEC EDGAR
 # ---------------------------------------------------------------------------
 
-@dataclass
-class FinancialHistory:
-    """Annual financial statement history pulled from SEC EDGAR XBRL facts."""
-
-    fiscal_years: list[int]
-    revenue: list[float]
-    r_and_d: list[float]
-    sga: list[float]
-    cost_of_revenue: list[float]
-    is_demo_data: bool
-    demo_reason: Optional[str] = None
-    """Why is_demo_data is True, one of: "fetch_failed", "no_usable_facts",
-    or None if is_demo_data is False. SEC EDGAR needs no API key, so its
-    failure modes are different from Alpha Vantage's (never "no_api_key")."""
-
 
 class SECEdgarClient:
-    """Client for SEC EDGAR's free XBRL `companyfacts` API (no key required)."""
+    """Client for SEC EDGAR's free XBRL `companyfacts` API (no key required).
+    Parsing rules live in sec_parser.py."""
 
     BASE_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
-
-    _WANTED_TAGS = {
-        "Revenues": "Revenue",
-        "RevenueFromContractWithCustomerExcludingAssessedTax": "Revenue",
-        "ResearchAndDevelopmentExpense": "R&D",
-        "SellingGeneralAndAdministrativeExpense": "SG&A",
-        "CostOfRevenue": "CostOfRevenue",
-    }
-
-    # How many of the most recent fiscal years to use. SEC's XBRL data
-    # quality is materially less reliable further back: early XBRL-mandate
-    # years (roughly 2009-2012) often have thinner/inconsistent tagging,
-    # and the ASC 606 revenue-recognition standard (effective for fiscal
-    # years starting after Dec 15, 2017) caused many filers to switch
-    # revenue tags entirely around 2018 -- a company's pre-adoption
-    # "Revenues" tag can carry a much narrower scope than its post-adoption
-    # "RevenueFromContractWithCustomerExcludingAssessedTax" figure. Limiting
-    # to a recent window avoids stitching together numbers that were never
-    # meant to be compared, and recent history is also more relevant to a
-    # 5-year forward projection than data from 15 years ago regardless.
-    _MAX_HISTORY_YEARS = 6
 
     def __init__(self, user_agent: str) -> None:
         """
@@ -78,99 +61,49 @@ class SECEdgarClient:
         self._headers = {"User-Agent": user_agent}
 
     def get_financial_history(self, cik: str) -> FinancialHistory:
-        """Fetches annual Revenue, R&D, SG&A, and Cost of Revenue for a CIK.
-
-        Falls back to `_demo_financial_history()` if the request fails or
-        the filer has no usable 10-K facts under the tags this client reads.
-        """
+        """Fetches and parses a filer's financials, falling back to
+        `demo_financial_history()` if the request fails or the filer has no
+        usable annual revenue facts."""
         url = self.BASE_URL.format(cik=cik.zfill(10))
         try:
-            resp = requests.get(url, headers=self._headers, timeout=15)
+            resp = requests.get(url, headers=self._headers, timeout=20)
             resp.raise_for_status()
-            facts = resp.json().get("facts", {}).get("us-gaap", {})
+            data = resp.json()
         except Exception as exc:  # noqa: BLE001 - broad on purpose, see fallback contract above
-            logger.warning("SEC EDGAR fetch failed for CIK %s: %s", cik, exc)
-            return self._demo_financial_history(reason="fetch_failed")
+            logger.warning("SEC EDGAR fetch failed for CIK %s: %s", cik, describe_error(exc))
+            return self.demo_financial_history(reason="fetch_failed")
 
-        by_year: dict[int, dict[str, float]] = {}
-        for tag, label in self._WANTED_TAGS.items():
-            for entry in facts.get(tag, {}).get("units", {}).get("USD", []):
-                if entry.get("form") == "10-K" and entry.get("fp") == "FY":
-                    fy = entry.get("fy")
-                    if fy is None:
-                        continue
-                    by_year.setdefault(fy, {})[label] = entry.get("val")
-
-        if not by_year:
-            logger.warning("SEC EDGAR returned no usable facts for CIK %s", cik)
-            return self._demo_financial_history(reason="no_usable_facts")
-
-        years = sorted(by_year)
-        revenue = [by_year[y].get("Revenue", 0.0) for y in years]
-
-        # Walk backward from the most recent year, truncating history at the
-        # first sign of a structural break rather than filtering individual
-        # bad points. A real company's revenue essentially never triples+ in
-        # a single year, so a cliff of that shape signals a tag-scope or
-        # accounting-standard change (e.g. the ASC 606 transition around
-        # 2018, which caused many filers to switch revenue tags entirely) --
-        # and everything further back from that point is suspect for the
-        # same underlying reason, not just the one point adjacent to the
-        # cliff. A pointwise check (comparing only immediate neighbors) was
-        # tried first and found not to catch a *run* of consecutively bad
-        # early years, since each was only mildly different from the next
-        # bad one; only the single point right before the jump to good data
-        # got flagged. Truncating outward from the most recent reliable
-        # point avoids that gap.
-        cleaned_years: list[int] = []
-        cleaned_revenue: list[float] = []
-        last_accepted: Optional[float] = None
-        for y, rev in zip(reversed(years), reversed(revenue)):
-            if last_accepted is not None and rev > 0 and (last_accepted / rev) > 3.0:
-                logger.warning(
-                    "Truncating SEC revenue history for CIK %s before FY%s: %.0f is "
-                    "implausibly small next to %.0f the following year (%.1fx jump) -- "
-                    "likely a tag/scope change rather than a genuine result.",
-                    cik,
-                    y,
-                    rev,
-                    last_accepted,
-                    last_accepted / rev,
-                )
-                break
-            cleaned_years.append(y)
-            cleaned_revenue.append(rev)
-            last_accepted = rev
-
-        cleaned_years.reverse()
-        cleaned_revenue.reverse()
-
-        # Keep only the most recent N years — more reliable AND more
-        # relevant to a forward-looking projection (see _MAX_HISTORY_YEARS).
-        if len(cleaned_years) > self._MAX_HISTORY_YEARS:
-            cleaned_years = cleaned_years[-self._MAX_HISTORY_YEARS :]
-            cleaned_revenue = cleaned_revenue[-self._MAX_HISTORY_YEARS :]
-
-        return FinancialHistory(
-            fiscal_years=cleaned_years,
-            revenue=cleaned_revenue,
-            r_and_d=[by_year[y].get("R&D", 0.0) for y in cleaned_years],
-            sga=[by_year[y].get("SG&A", 0.0) for y in cleaned_years],
-            cost_of_revenue=[by_year[y].get("CostOfRevenue", 0.0) for y in cleaned_years],
-            is_demo_data=False,
-        )
+        history = parse_company_facts(data)
+        if history is None or not history.revenue:
+            logger.warning("SEC EDGAR returned no usable annual revenue for CIK %s", cik)
+            return self.demo_financial_history(reason="no_usable_facts")
+        for warning in history.warnings:
+            logger.info("CIK %s: %s", cik, warning)
+        return history
 
     @staticmethod
-    def _demo_financial_history(reason: str = "fetch_failed") -> FinancialHistory:
-        """Realistic synthetic financials shaped like a mid-growth public SaaS company."""
-        years = list(range(2019, 2025))
+    def demo_financial_history(reason: str = "fetch_failed") -> FinancialHistory:
+        """Synthetic financials shaped like a mid-growth public SaaS company,
+        scaled to match `AlphaVantageClient.demo_market_snapshot()` so the
+        two demo sources always describe the same (fictional) company."""
+        revenue = [362.3e6, 603.5e6, 1_029.0e6, 1_675.1e6, 2_128.4e6, 2_684.0e6]
+        op_margin = [-0.02, -0.01, -0.02, -0.03, -0.01, 0.02]
+        cfo_margin = [0.15, 0.18, 0.25, 0.25, 0.31, 0.32]
+        sbc_ratio = [0.12, 0.13, 0.16, 0.21, 0.22, 0.21]
         return FinancialHistory(
-            fiscal_years=years,
-            revenue=[362_300_000, 603_500_000, 1_029_000_000, 1_675_100_000, 2_128_400_000, 2_684_000_000],
-            r_and_d=[86_100_000, 129_400_000, 220_000_000, 362_000_000, 493_000_000, 610_000_000],
-            sga=[190_000_000, 300_000_000, 470_000_000, 690_000_000, 860_000_000, 1_010_000_000],
-            cost_of_revenue=[90_600_000, 138_800_000, 226_400_000, 351_800_000, 425_700_000, 520_000_000],
+            fiscal_years=list(range(2020, 2026)),
+            revenue=revenue,
             is_demo_data=True,
+            period_ends=[f"{y}-12-31" for y in range(2020, 2026)],
+            operating_income=[r * m for r, m in zip(revenue, op_margin, strict=True)],
+            operating_cash_flow=[r * m for r, m in zip(revenue, cfo_margin, strict=True)],
+            capex=[r * 0.04 for r in revenue],
+            stock_based_comp=[r * s for r, s in zip(revenue, sbc_ratio, strict=True)],
+            balance_sheet=BalanceSheet(as_of="2025-12-31", cash_and_investments=3.2e9, total_debt=0.75e9),
+            diluted_shares=333_000_000,
+            shares_as_of="2025-12-31",
+            shares_source="sec_diluted",
+            company_name="Demo SaaS Co.",
             demo_reason=reason,
         )
 
@@ -178,6 +111,7 @@ class SECEdgarClient:
 # ---------------------------------------------------------------------------
 # Alpha Vantage
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class MarketSnapshot:
@@ -188,19 +122,15 @@ class MarketSnapshot:
     shares_outstanding: float
     beta: float
     is_demo_data: bool
-    price_as_of_date: Optional[str] = None
+    price_as_of_date: str | None = None
     """The trading day the price reflects (YYYY-MM-DD), from Alpha
-    Vantage's own '07. latest trading day' field. GLOBAL_QUOTE is
-    fundamentally a daily-close endpoint, not a true intraday feed — this
-    date is what lets the frontend show *how* current the price actually
-    is, rather than implying tick-by-tick freshness the free tier doesn't
-    provide. None when derived from market_cap/shares (no direct quote
-    available) or when using demo data."""
-    demo_reason: Optional[str] = None
-    """Why is_demo_data is True, one of: "no_api_key", "rate_limited",
-    "invalid_response", "request_failed", or None if is_demo_data is False.
-    Exists specifically so "demo mode" is never an unexplained black box —
-    a rate limit and a missing key look identical to the user otherwise."""
+    Vantage's '07. latest trading day' field. GLOBAL_QUOTE is a daily-close
+    endpoint, not an intraday feed — this date tells the user how current
+    the price actually is. None when derived from market_cap/shares or when
+    using demo data."""
+    demo_reason: str | None = None
+    """Why is_demo_data is True: "no_api_key", "rate_limited",
+    "invalid_response" or "request_failed". None when live."""
 
 
 class AlphaVantageClient:
@@ -217,15 +147,9 @@ class AlphaVantageClient:
     def __init__(self, api_key: str) -> None:
         self._api_key = api_key
 
-    def get_live_price(self, ticker: str) -> tuple[Optional[float], Optional[str]]:
-        """Fetches the current/last quoted price via GLOBAL_QUOTE.
-
-        Returns (price, as_of_date). GLOBAL_QUOTE reflects the latest
-        *trading day's* close, not a true real-time intraday tick — Alpha
-        Vantage's own '07. latest trading day' field says exactly which
-        day that is, so callers can surface it instead of implying a
-        freshness the free tier doesn't provide.
-        """
+    def get_live_price(self, ticker: str) -> tuple[float | None, str | None]:
+        """Returns (price, as_of_date) from GLOBAL_QUOTE — the latest trading
+        day's close, not a real-time tick."""
         if not self._api_key:
             return None, None
         try:
@@ -246,19 +170,15 @@ class AlphaVantageClient:
                 return None, None
             return float(price_str), as_of_date
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Alpha Vantage GLOBAL_QUOTE fetch failed: %s", exc)
+            logger.warning("Alpha Vantage GLOBAL_QUOTE fetch failed: %s", describe_error(exc))
             return None, None
 
     def get_market_snapshot(self, ticker: str) -> MarketSnapshot:
-        """Fetches market cap, shares outstanding, beta (OVERVIEW) and live price (GLOBAL_QUOTE).
-
-        Falls back to `_demo_market_snapshot()` if no API key is configured
-        or any required field is missing — with a `demo_reason` attached so
-        "no key configured" and "rate limited" are never indistinguishable
-        to the caller.
-        """
+        """Fetches market cap, shares outstanding, beta (OVERVIEW) and live
+        price (GLOBAL_QUOTE), falling back to `demo_market_snapshot()` with a
+        specific `demo_reason` if anything required is missing."""
         if not self._api_key:
-            return self._demo_market_snapshot(reason="no_api_key")
+            return self.demo_market_snapshot(reason="no_api_key")
 
         try:
             resp = requests.get(
@@ -268,28 +188,29 @@ class AlphaVantageClient:
             )
             resp.raise_for_status()
             data = resp.json()
-            if not data or "MarketCapitalization" not in data:
-                note = data.get("Note") or data.get("Information") if isinstance(data, dict) else None
+            if not isinstance(data, dict) or "MarketCapitalization" not in data:
+                note = (data.get("Note") or data.get("Information")) if isinstance(data, dict) else None
                 if note:
                     logger.warning("Alpha Vantage OVERVIEW call failed: %s", note)
-                    reason = "rate_limited" if note and "call frequency" in note.lower() else "invalid_response"
+                    lowered = note.lower()
+                    reason = "rate_limited" if "frequency" in lowered or "per day" in lowered else "invalid_response"
                 else:
                     reason = "invalid_response"
-                return self._demo_market_snapshot(reason=reason)
+                return self.demo_market_snapshot(reason=reason)
 
             market_cap = float(data["MarketCapitalization"])
             shares = float(data.get("SharesOutstanding", 0) or 0)
-            beta = float(data.get("Beta", 1.1) or 1.1)
+            beta_raw = data.get("Beta")
+            beta = float(beta_raw) if beta_raw not in (None, "", "None", "-") else 1.0
 
             price, price_as_of_date = self.get_live_price(ticker)
             if price is None:
-                # Fell back to deriving price from market cap / shares — this
-                # isn't tied to a specific trading day the way GLOBAL_QUOTE
-                # is, so no as-of date is attached to it.
+                # Derived from market cap / shares: not tied to a specific
+                # trading day, so no as-of date.
                 price = market_cap / shares if shares else None
                 price_as_of_date = None
             if price is None:
-                return self._demo_market_snapshot(reason="invalid_response")
+                return self.demo_market_snapshot(reason="invalid_response")
 
             return MarketSnapshot(
                 price=price,
@@ -300,14 +221,14 @@ class AlphaVantageClient:
                 price_as_of_date=price_as_of_date,
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Alpha Vantage fetch failed: %s", exc)
-            return self._demo_market_snapshot(reason="request_failed")
+            logger.warning("Alpha Vantage fetch failed: %s", describe_error(exc))
+            return self.demo_market_snapshot(reason="request_failed")
 
     @staticmethod
-    def _demo_market_snapshot(reason: str = "no_api_key") -> MarketSnapshot:
+    def demo_market_snapshot(reason: str = "no_api_key") -> MarketSnapshot:
         return MarketSnapshot(
             price=118.50,
-            market_cap=39_500_000_000,
+            market_cap=118.50 * 333_000_000,
             shares_outstanding=333_000_000,
             beta=1.15,
             is_demo_data=True,
@@ -319,32 +240,25 @@ class AlphaVantageClient:
 # FRED (risk-free rate)
 # ---------------------------------------------------------------------------
 
-class FREDClient:
-    """Client for the Federal Reserve Economic Data (FRED) API.
 
-    Pulls the 10-Year Treasury Constant Maturity Rate (series `DGS10`),
-    used as the risk-free rate input to CAPM. Requires a free key from
-    https://fred.stlouisfed.org/docs/api/api_key.html.
-    """
+class FREDClient:
+    """Client for FRED. Pulls the 10-Year Treasury Constant Maturity Rate
+    (series `DGS10`), used as the risk-free rate in CAPM. Requires a free
+    key from https://fred.stlouisfed.org/docs/api/api_key.html."""
 
     BASE_URL = "https://api.stlouisfed.org/fred/series/observations"
     SERIES_ID = "DGS10"
-    _DEMO_RISK_FREE_RATE = 0.042  # ~ typical recent 10Y yield, used when no key / call fails
+    DEMO_RISK_FREE_RATE = 0.042  # ~ a typical recent 10Y yield, used when no key / call fails
 
     def __init__(self, api_key: str) -> None:
         self._api_key = api_key
 
     def get_risk_free_rate(self) -> tuple[float, bool]:
-        """Returns (risk_free_rate, is_demo_data).
-
-        `risk_free_rate` is a decimal (e.g. 0.042 for 4.2%), taken from the
-        most recent non-missing DGS10 observation. FRED represents missing
-        daily observations (holidays/weekends) as the literal string "." —
-        this method walks back through recent observations to skip those
-        instead of returning garbage.
-        """
+        """Returns (risk_free_rate, is_demo_data). The rate is a decimal
+        (0.042 = 4.2%) from the most recent non-missing DGS10 observation —
+        FRED marks missing days (holidays/weekends) with the string "."."""
         if not self._api_key:
-            return self._DEMO_RISK_FREE_RATE, True
+            return self.DEMO_RISK_FREE_RATE, True
 
         try:
             resp = requests.get(
@@ -359,55 +273,49 @@ class FREDClient:
                 timeout=15,
             )
             resp.raise_for_status()
-            observations = resp.json().get("observations", [])
-            for obs in observations:
+            for obs in resp.json().get("observations", []):
                 value = obs.get("value")
                 if value and value != ".":
                     return round(float(value) / 100.0, 5), False
             logger.warning("FRED returned no usable DGS10 observations.")
-            return self._DEMO_RISK_FREE_RATE, True
+            return self.DEMO_RISK_FREE_RATE, True
         except Exception as exc:  # noqa: BLE001
-            logger.warning("FRED fetch failed: %s", exc)
-            return self._DEMO_RISK_FREE_RATE, True
+            logger.warning("FRED fetch failed: %s", describe_error(exc))
+            return self.DEMO_RISK_FREE_RATE, True
 
 
 # ---------------------------------------------------------------------------
 # Ticker -> CIK resolution
 # ---------------------------------------------------------------------------
 
+
 class TickerCIKClient:
     """Resolves a stock ticker (e.g. "DDOG") to the 10-digit SEC CIK that
-    EDGAR's XBRL API requires, removing the need for the user to look this
-    up manually.
+    EDGAR's XBRL API requires.
 
-    Backed by SEC's own ticker-mapping file, which changes rarely — the
-    parsed mapping is cached in-process with a generous TTL rather than
-    re-fetched on every request.
+    Backed by SEC's own ticker-mapping file, cached in-process for 24 hours.
     """
 
     MAPPING_URL = "https://www.sec.gov/files/company_tickers.json"
-    _CACHE_TTL_SECONDS = 24 * 60 * 60  # 24 hours
+    _CACHE_TTL_SECONDS = 24 * 60 * 60
 
-    # Best-effort emergency fallback for a handful of tickers, used only if
-    # the live SEC mapping file is unreachable. This is not a substitute for
-    # the live fetch — it exists so a transient network failure doesn't
-    # fully block resolution for a few common tickers. CIKs below are
-    # zero-padded 10-digit SEC identifiers.
+    # Best-effort emergency fallback, used only if the live SEC mapping file
+    # is unreachable, so a transient failure doesn't block a few common tickers.
     _FALLBACK_MAP = {
         "DDOG": "0001561550",
         "CRM": "0001108524",
         "MSFT": "0000789019",
         "AAPL": "0000320193",
+        "NVDA": "0001045810",
+        "WMT": "0000104169",
     }
 
     def __init__(self, user_agent: str) -> None:
         self._headers = {"User-Agent": user_agent}
-        self._cache: Optional[dict[str, str]] = None
+        self._cache: dict[str, str] | None = None
         self._cached_at: float = 0.0
 
     def _load_mapping(self) -> dict[str, str]:
-        """Returns the full ticker->CIK mapping, fetching and caching it if
-        the current cache is missing or stale."""
         now = time.time()
         if self._cache is not None and (now - self._cached_at) < self._CACHE_TTL_SECONDS:
             return self._cache
@@ -416,7 +324,7 @@ class TickerCIKClient:
             resp = requests.get(self.MAPPING_URL, headers=self._headers, timeout=20)
             resp.raise_for_status()
             raw = resp.json()
-            # SEC's file is shaped {"0": {"cik_str": 320193, "ticker": "AAPL", ...}, "1": {...}, ...}
+            # Shaped {"0": {"cik_str": 320193, "ticker": "AAPL", ...}, ...}
             mapping = {entry["ticker"].upper(): str(entry["cik_str"]).zfill(10) for entry in raw.values()}
             if not mapping:
                 raise ValueError("SEC mapping file parsed to zero entries")
@@ -424,11 +332,9 @@ class TickerCIKClient:
             self._cached_at = now
             return mapping
         except Exception as exc:  # noqa: BLE001
-            logger.warning("SEC ticker->CIK mapping fetch failed: %s. Using fallback map.", exc)
+            logger.warning("SEC ticker->CIK mapping fetch failed (%s); using fallback map.", describe_error(exc))
             return self._FALLBACK_MAP
 
-    def get_cik(self, ticker: str) -> Optional[str]:
-        """Returns the zero-padded 10-digit CIK for a ticker, or None if it
-        can't be resolved (caller should fall back to asking the user for a
-        manual CIK override)."""
+    def get_cik(self, ticker: str) -> str | None:
+        """Zero-padded 10-digit CIK for a ticker, or None if unresolvable."""
         return self._load_mapping().get(ticker.upper())

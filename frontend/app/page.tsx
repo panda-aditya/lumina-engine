@@ -1,22 +1,21 @@
 /**
  * app/page.tsx
  *
- * Main dashboard: ControlPanel sidebar + a main column of MetricsGrid,
- * CalculationStepper, and FanChart. Neither `cik` nor API keys are part
- * of the request from here — the backend resolves CIK automatically from
- * the ticker, and reads Alpha Vantage/FRED keys from its own environment
- * (see backend/.env.example). The frontend never sees or sends a key at
- * all; ControlPanel just displays whether the backend has them configured
- * (via GET /api/config).
+ * Main dashboard: state and data fetching. The backend resolves the CIK
+ * from the ticker and reads API keys from its own environment, so the
+ * request carries only the ticker and the assumptions.
  *
- * State flow for the assumption sliders:
- * - `assumptions` (raw): updates the instant a slider moves. Drives the
- *   zero-latency client-side preview (lib/preview.ts) shown everywhere
- *   immediately, and the sliders' own numeric readouts.
- * - `debouncedAssumptions` (300ms via useDebouncedValue): drives the SWR
- *   key, so the real backend recalculation only fires once dragging
- *   pauses. `keepPreviousData` keeps the last confirmed response visible
- *   (rather than flashing a loading state) while a new one resolves.
+ * Assumption state:
+ * - `assumptions` updates the instant a slider moves. `null` for growth or
+ *   margin means "use the company's own default", which the backend
+ *   derives from its filings and reports back in `company_defaults`.
+ * - `debouncedAssumptions` (300 ms) is the SWR key, so the backend only
+ *   recalculates once dragging pauses. `keepPreviousData` keeps the last
+ *   response on screen meanwhile, and lib/preview.ts estimates the effect
+ *   of the slider move from that response's own sensitivities.
+ *
+ * The ticker is committed on Enter (not on every keystroke), so typing
+ * "MSFT" doesn't spend market-data quota on "M" and "MS" along the way.
  */
 
 "use client";
@@ -25,63 +24,67 @@ import { useState } from "react";
 import useSWR from "swr";
 import { motion } from "framer-motion";
 import Dashboard from "@/components/Dashboard";
-import { fetchValuation } from "@/lib/api";
+import { ApiError, fetchValuation } from "@/lib/api";
 import { computeOptimisticPreview } from "@/lib/preview";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { AssumptionInputs, ValuationRequest } from "@/types";
+import { AssumptionInputs } from "@/types";
 
 const DEFAULT_ASSUMPTIONS: AssumptionInputs = {
-  target_fcf_margin: 0.25,
-  gross_churn_annual: 0.07,
-  terminal_growth: 0.03,
+  near_term_growth: null,
+  target_fcf_margin: null,
+  terminal_growth: 0.025,
+  treat_sbc_as_expense: true,
 };
 
-const FIXED_REQUEST_FIELDS = {
-  expansion_revenue_annual: 0.17,
-  new_logo_growth_rate_annual: 0.18,
-  cac: 14_000,
-  arpu_annual: 38_000,
-  gross_margin: 0.8,
-  n_trials: 5000,
-  projection_months: 60,
-};
+const N_TRIALS = 5000;
 
-function buildRequest(assumptions: AssumptionInputs): ValuationRequest {
-  return { ...FIXED_REQUEST_FIELDS, ...assumptions };
+function errorMessage(error: unknown): string | null {
+  if (!error) return null;
+  if (error instanceof ApiError) return error.message;
+  return "Couldn't reach the valuation API. Is the backend running?";
 }
 
 export default function Home() {
   const [ticker, setTicker] = useState("DDOG");
   const [assumptions, setAssumptions] = useState<AssumptionInputs>(DEFAULT_ASSUMPTIONS);
-
   const debouncedAssumptions = useDebouncedValue(assumptions, 300);
-  const debouncedTicker = useDebouncedValue(ticker, 400);
 
   const {
     data: confirmed,
     error,
     isValidating,
   } = useSWR(
-    debouncedTicker ? [debouncedTicker, debouncedAssumptions] : null,
-    ([t, a]: [string, AssumptionInputs]) => fetchValuation(t, buildRequest(a)),
-    { keepPreviousData: true, dedupingInterval: 0 }
+    ticker ? ["valuation", ticker, debouncedAssumptions] : null,
+    ([, t, a]: [string, string, AssumptionInputs]) => fetchValuation(t, { ...a, n_trials: N_TRIALS }),
+    { keepPreviousData: true, dedupingInterval: 0, revalidateOnFocus: false }
   );
 
-  const preview = confirmed ? computeOptimisticPreview(confirmed, debouncedAssumptions, assumptions) : null;
-  const isEstimate = preview?.isEstimate ?? false;
+  // A previous ticker's response stays on screen while the new one loads;
+  // it must not be used to preview (or label) the new ticker.
+  const current = confirmed && confirmed.ticker === ticker ? confirmed : null;
+  const preview = current ? computeOptimisticPreview(current, assumptions) : null;
+
+  function handleTickerSubmit(next: string) {
+    const normalized = next.trim().toUpperCase();
+    if (!normalized || normalized === ticker) return;
+    setTicker(normalized);
+    // Company-specific defaults belong to the old company: start fresh.
+    setAssumptions(DEFAULT_ASSUMPTIONS);
+  }
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }}>
       <Dashboard
         ticker={ticker}
-        onTickerChange={setTicker}
+        onTickerSubmit={handleTickerSubmit}
         assumptions={assumptions}
         onAssumptionsChange={setAssumptions}
-        confirmed={confirmed ?? null}
+        onResetAssumptions={() => setAssumptions(DEFAULT_ASSUMPTIONS)}
+        confirmed={current}
         preview={preview}
-        isEstimate={isEstimate}
+        isEstimate={preview?.isEstimate ?? false}
         isValidating={isValidating}
-        error={error ? "Failed to reach the valuation API." : null}
+        error={errorMessage(error)}
       />
     </motion.div>
   );

@@ -1,48 +1,85 @@
 /**
  * types.ts
  *
- * TypeScript mirrors of the FastAPI backend's Pydantic request/response
- * models (see backend/main.py). Kept in exact field-for-field sync with
- * the backend so a schema change on one side is easy to spot on the other.
+ * TypeScript mirrors of the backend's Pydantic models (backend/schemas.py).
+ * Keep the two in sync field for field.
  */
 
 export interface ValuationRequest {
   cik?: string;
-  alpha_vantage_key?: string;
-  fred_api_key?: string;
-  sec_user_agent?: string;
-
-  target_fcf_margin: number;
-  gross_churn_annual: number;
+  /** null = the company's recency-weighted historical growth. */
+  near_term_growth: number | null;
+  /** null = the company's current FCF margin (or a generic 15% if it has none). */
+  target_fcf_margin: number | null;
   terminal_growth: number;
-  expansion_revenue_annual: number;
-  new_logo_growth_rate_annual: number;
-  cac: number;
-  arpu_annual: number;
-  gross_margin: number;
+  /** null = 5, 7 or 10 years depending on growth. */
+  projection_years?: number | null;
+  treat_sbc_as_expense: boolean;
+  n_trials?: number;
+}
+
+/** The part of the request the ControlPanel controls. */
+export type AssumptionInputs = Pick<
+  ValuationRequest,
+  "near_term_growth" | "target_fcf_margin" | "terminal_growth" | "treat_sbc_as_expense"
+>;
+
+export type AssumptionSource = "user" | "company_history" | "current" | "generic_default" | "adaptive" | "default";
+
+export interface AppliedAssumptions {
+  near_term_growth: number;
+  near_term_growth_source: AssumptionSource;
+  target_fcf_margin: number;
+  target_fcf_margin_source: AssumptionSource;
+  terminal_growth: number;
+  projection_years: number;
+  projection_years_source: AssumptionSource;
+  treat_sbc_as_expense: boolean;
   n_trials: number;
-  projection_months: number;
+}
+
+export interface CompanyDefaults {
+  near_term_growth: number;
+  target_fcf_margin: number;
+  target_fcf_margin_source: "current" | "generic_default";
+  projection_years: number;
 }
 
 export interface WACCBreakdown {
   wacc: number;
   cost_of_equity: number;
+  cost_of_debt_pre_tax: number;
   cost_of_debt_after_tax: number;
   risk_free_rate: number;
   beta: number;
+  reported_beta: number;
   equity_risk_premium: number;
+  debt_weight: number;
+  equity_weight: number;
 }
 
-export interface MetricsSummary {
-  net_revenue_retention: number;
-  gross_logo_churn_annual: number;
-  cac_payback_months: number;
-  rule_of_40: number;
+export interface CompanyMetrics {
+  recent_revenue_growth: number | null;
+  historical_revenue_cagr: number;
+  growth_anchor: number;
+  growth_volatility: number;
+  current_fcf_margin: number | null;
+  fcf_basis: "cfo_capex_sbc" | "cfo_capex" | "nopat_proxy" | "unavailable";
+  rule_of_40: number | null;
 }
 
 export interface FanChartPoint {
   percentile: string;
   value_per_share: number;
+}
+
+export interface MonteCarloSummary {
+  n_trials: number;
+  n_valid: number;
+  growth_sd: number;
+  margin_sd: number;
+  beta_sd: number;
+  terminal_growth_sd: number;
 }
 
 export interface ConfigStatus {
@@ -59,30 +96,54 @@ export interface DemoModeFlags {
 }
 
 export interface PipelineBreakdown {
-  starting_mrr: number;
-  final_year_arr: number;
-  pv_fcf: number;
-  pv_terminal: number;
+  base_revenue: number;
+  base_fiscal_year: number;
+  final_year_revenue: number;
+  starting_fcf_margin: number;
+  final_year_fcf: number;
   projection_years: number;
+  pv_fcf: number;
+  terminal_value: number;
+  pv_terminal: number;
+  terminal_value_share: number;
+  enterprise_value: number;
+  cash_and_investments: number;
+  total_debt: number;
+  minority_interest: number;
+  balance_sheet_as_of: string | null;
+  equity_value: number;
+  diluted_shares: number;
+  shares_source: "sec_diluted" | "sec_cover_page" | "market_data";
+  shares_as_of: string | null;
 }
 
 export interface ValuationCrossCheck {
   gordon_growth_value_per_share: number;
   exit_multiple_value_per_share: number;
   exit_multiple_assumed: number;
+  current_market_enterprise_value: number;
   current_market_ev_revenue_multiple: number;
-  implied_terminal_growth: number | null;
+}
+
+export interface MarketExpectations {
+  implied_near_term_growth: number | null;
+  implied_target_margin: number | null;
 }
 
 export interface HistoricalFinancials {
   fiscal_years: number[];
+  period_ends: string[];
   revenue: number[];
+  operating_income: (number | null)[];
+  free_cash_flow: (number | null)[];
+  fcf_margin: (number | null)[];
   historical_revenue_cagr: number;
 }
 
 export interface TrajectoryPoint {
   year_label: string;
   revenue: number;
+  free_cash_flow: number | null;
   is_projected: boolean;
 }
 
@@ -92,25 +153,32 @@ export interface SensitivityPoint {
   value_per_share: number;
 }
 
+export interface Sensitivities {
+  near_term_growth: number;
+  target_fcf_margin: number;
+  terminal_growth: number;
+}
+
 export interface ValuationResponse {
   ticker: string;
+  company_name: string | null;
   company_current_price: number;
   price_as_of_date: string | null;
   demo_mode: DemoModeFlags;
+  assumptions: AppliedAssumptions;
+  company_defaults: CompanyDefaults;
   wacc: WACCBreakdown;
-  metrics: MetricsSummary;
+  metrics: CompanyMetrics;
   base_case_value_per_share: number;
-  fan_chart: FanChartPoint[];
   implied_margin_of_safety: number;
+  fan_chart: FanChartPoint[];
+  monte_carlo: MonteCarloSummary;
   pipeline: PipelineBreakdown;
   cross_check: ValuationCrossCheck;
+  market_expectations: MarketExpectations;
   historical_financials: HistoricalFinancials;
   trajectory: TrajectoryPoint[];
   sensitivity_grid: SensitivityPoint[];
+  sensitivities: Sensitivities;
+  data_warnings: string[];
 }
-
-/** Convenience type: the subset of ValuationRequest the ControlPanel sliders control. */
-export type AssumptionInputs = Pick<
-  ValuationRequest,
-  "target_fcf_margin" | "gross_churn_annual" | "terminal_growth"
->;

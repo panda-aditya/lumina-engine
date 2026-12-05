@@ -1,573 +1,435 @@
 """
 valuation_engine.py
 
-Core valuation logic: cohort-level MRR decay, aggregate MRR trajectory
-projection, and DCF valuation. Refactored from the original notebook
-prototype into typed, independently testable classes.
+Annual free-cash-flow DCF, fully vectorized: one implementation serves the
+base case (a single scenario), the Monte Carlo simulation (thousands of
+scenarios), the sensitivity grid and the reverse-DCF solvers, so there is
+no second copy of the math to drift out of sync.
+
+Pipeline, per scenario:
+
+1. Revenue grows from the last reported fiscal year at `near_term_growth`
+   in year 1, fading linearly to `terminal_growth` by the final explicit
+   year.
+2. FCF margin moves linearly from the company's current FCF margin to
+   `target_margin` over the explicit window.
+3. FCF is discounted at WACC using the mid-year convention; a Gordon-growth
+   terminal value is added at the end of the window.
+4. Enterprise value is bridged to equity value (+ cash and marketable
+   securities, - debt, - minority interest) and divided by diluted shares.
+
+Company-specific defaults come from the company's own filings: the growth
+anchor is a recency-weighted average of its reported YoY growth, and the
+default target margin is its current FCF margin (see `default_target_margin`).
 """
 
 from __future__ import annotations
 
+import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Optional
 
 import numpy as np
-import pandas as pd
 
-# Exit-multiple cross-check assumption: approximate median EV/NTM-Revenue
-# multiple observed across public growth-stage B2B SaaS comps in recent
-# periods. Like the equity risk premium in financial_models.py, this is a
-# documented, stated assumption — no free API provides live peer trading
-# multiples — used only to triangulate against the Gordon-growth terminal
-# value, not as a precise fitted figure.
+from financial_models import DEFAULT_TAX_RATE
+from sec_parser import FinancialHistory
+
+# Exit-multiple cross-check: a documented, stated assumption (no free API
+# provides live peer multiples), used only to triangulate against the
+# Gordon-growth terminal value.
 DEFAULT_EV_REVENUE_EXIT_MULTIPLE = 6.0
 
-# New-logo injection rate: RETIRED. An earlier version of this engine
-# modeled growth as a SaaS-specific "new customer cohort injection" stream
-# on top of NRR-driven retention decay, calibrated with a fixed constant
-# (0.06, later 0.005) applied uniformly to every company regardless of its
-# actual growth profile. That approach failed in two directions once
-# tested against real companies: it produced a ~51% five-year CAGR for a
-# mega-cap (economically implausible for any large, mature business), and
-# separately, when recalibrated conservatively enough to fix that, it
-# produced an 87% *undervaluation* for a genuine high-growth SaaS company
-# (Datadog) — because a single fixed constant cannot simultaneously be
-# right for a decelerating mega-cap and an accelerating growth-stage
-# company. Verified empirically: varying the growth input from 5% to 50%
-# moved the model's blended output by only ~4 percentage points — the
-# growth engine was barely responsive to the very assumption it was meant
-# to represent.
-#
-# Replaced with `compute_historical_revenue_cagr()`: the growth engine now
-# anchors on each company's own reported multi-year revenue history
-# (already fetched from SEC EDGAR for every ticker) instead of a generic
-# constant. This is also what generalizes the model beyond SaaS — a
-# historical-CAGR anchor is meaningful for any public company, not just
-# ones with MRR/cohort dynamics.
+# Steady-state FCF margin assumed only when a company has no usable cash
+# flow history or isn't FCF-positive. Surfaced to the user as a generic
+# default, never applied silently.
+GENERIC_TARGET_MARGIN = 0.15
+
+# Recency weighting for the growth anchor: each older year's growth rate
+# gets this fraction of the next year's weight. Revenue growth mean-reverts
+# strongly (Chan, Karceski & Lakonishok, 2003), so the most recent years
+# carry most of the information about the next one.
+GROWTH_ANCHOR_DECAY = 0.5
+GROWTH_ANCHOR_BOUNDS = (-0.30, 0.80)
+DEFAULT_GROWTH_ANCHOR = 0.10
+
+ArrayLike = float | np.ndarray
 
 
-def compute_historical_revenue_cagr(revenue_history: list[float]) -> float:
-    """Computes a company's own historical revenue CAGR from multi-year
-    reported figures, used to anchor the growth assumption in real,
-    company-specific data instead of a generic default.
+# ---------------------------------------------------------------------------
+# Company-specific anchors from reported history
+# ---------------------------------------------------------------------------
 
-    This is the mechanism that makes the projection engine work for any
-    public company (not just SaaS) and makes its growth assumption
-    actually track how fast a specific company has grown historically,
-    rather than applying the same constant to a mega-cap and a
-    hyper-growth startup alike.
 
-    Args:
-        revenue_history: Chronologically-ordered annual revenue figures
-            (oldest first), e.g. `FinancialHistory.revenue`.
-
-    Returns:
-        Annualized CAGR over the available history, clipped to a
-        [-30%, +80%] band so a single anomalous year (a COVID-era swing,
-        a major acquisition, a reporting change) can't distort the entire
-        forward projection. Falls back to a modest 10% default if fewer
-        than two usable data points are available.
-    """
+def compute_historical_revenue_cagr(revenue_history: Sequence[float]) -> float:
+    """Point-to-point revenue CAGR over the available history (reported for
+    context; the projection uses `compute_growth_anchor`). Clipped to
+    [-30%, +80%]; 10% if fewer than two usable points."""
     usable = [r for r in revenue_history if r and r > 0]
     if len(usable) < 2:
-        return 0.10
-    years_elapsed = len(usable) - 1
-    cagr = (usable[-1] / usable[0]) ** (1 / years_elapsed) - 1
-    return max(min(cagr, 0.80), -0.30)
+        return DEFAULT_GROWTH_ANCHOR
+    cagr = (usable[-1] / usable[0]) ** (1 / (len(usable) - 1)) - 1
+    return float(np.clip(cagr, *GROWTH_ANCHOR_BOUNDS))
 
 
-def compute_current_operating_margin(
-    revenue: float, cost_of_revenue: float, sga: float, r_and_d: float
-) -> Optional[float]:
-    """Computes a proxy for the company's current operating/FCF margin from
-    its own most recently reported financials, used to anchor the DCF's
-    margin ramp in reality instead of assuming every company starts well
-    below its target margin.
+def yoy_growth_rates(revenue_history: Sequence[float]) -> list[float]:
+    """Year-over-year growth rates between consecutive positive revenues."""
+    pairs = zip(revenue_history, revenue_history[1:], strict=False)
+    return [b / a - 1 for a, b in pairs if a and a > 0 and b and b > 0]
 
-    This mirrors `compute_historical_revenue_cagr()`'s philosophy applied to
-    profitability: the margin ramp previously always started at
-    `target_fcf_margin - 20 points` regardless of company, which is a
-    reasonable approximation for an early-stage company still burning cash
-    to scale, but structurally wrong for an already-highly-profitable
-    mature company (Apple or Microsoft don't need to "ramp up" to a 25%
-    margin over five years — they're already there today). Anchoring the
-    ramp's starting point in the company's actual reported margin fixes
-    that for any company, not just SaaS names.
 
-    Args:
-        revenue: Most recent fiscal year revenue.
-        cost_of_revenue: Most recent fiscal year cost of revenue.
-        sga: Most recent fiscal year SG&A expense.
-        r_and_d: Most recent fiscal year R&D expense.
+def compute_growth_anchor(revenue_history: Sequence[float], decay: float = GROWTH_ANCHOR_DECAY) -> float:
+    """Recency-weighted average of YoY revenue growth (geometric, so a +50%
+    and a -33% year cancel out), used as the default near-term growth.
 
-    Returns:
-        An operating-margin proxy, clipped to a [-0.50, 0.60] band to avoid
-        a single noisy or incomplete reporting year distorting the ramp.
-        Returns None if revenue is zero/missing (can't compute a margin).
+    A point-to-point CAGR anchors a decelerating company near its old
+    growth rate: Datadog-shaped history (67%, 71%, 63%, 27%, 26%) has a
+    ~49% CAGR but a recency-weighted anchor of ~35%, closer to where the
+    business actually is now.
     """
-    if not revenue or revenue <= 0:
-        return None
-    margin = (revenue - cost_of_revenue - sga - r_and_d) / revenue
-    return max(min(margin, 0.60), -0.50)
+    rates = yoy_growth_rates(revenue_history)
+    if not rates:
+        return DEFAULT_GROWTH_ANCHOR
+    logs = np.log1p(np.array(rates))
+    weights = decay ** np.arange(len(rates))[::-1]  # most recent year gets weight 1
+    anchor = math.expm1(float(np.dot(weights, logs) / weights.sum()))
+    return float(np.clip(anchor, *GROWTH_ANCHOR_BOUNDS))
 
 
-def compute_effective_target_margin(target_fcf_margin: float, current_operating_margin: Optional[float]) -> float:
-    """Applies the current-margin floor: the FCF margin ramp's target
-    should never force an already-profitable company to assume its own
-    margins *decline* just because a generic slider default happens to sit
-    below where the company already is.
+def compute_growth_volatility(revenue_history: Sequence[float]) -> float:
+    """Standard deviation of the company's own YoY growth — the Monte Carlo
+    spread for near-term growth. Clipped to [3%, 20%]; 8% with fewer than
+    three growth observations."""
+    rates = yoy_growth_rates(revenue_history)
+    if len(rates) < 3:
+        return 0.08
+    return float(np.clip(np.std(rates, ddof=1), 0.03, 0.20))
 
-    Treats `target_fcf_margin` as a floor rather than a hard endpoint: if
-    the company's real current margin is already higher, that becomes the
-    effective target instead (i.e. "hold at today's margin," not "decay
-    toward a generic number"). Dragging the slider above current margin
-    still works exactly as stated — this only prevents an unintended,
-    unchosen decline for companies already performing better than the
-    slider's default.
 
-    Args:
-        target_fcf_margin: The user's slider value.
-        current_operating_margin: The company's own current margin (see
-            `compute_current_operating_margin()`), or None if unavailable.
+def compute_margin_volatility(margins: Sequence[float | None]) -> float:
+    """Sample std. dev. of the company's historical FCF margins, clipped to
+    [1, 8] points; 3 points with fewer than three observations. Used as the
+    base spread of the Monte Carlo target-margin draw, so a thin-margin
+    retailer and a volatile chipmaker don't get the same uncertainty."""
+    observed = [m for m in margins if m is not None]
+    if len(observed) < 3:
+        return 0.03
+    return float(np.clip(np.std(observed, ddof=1), 0.01, 0.08))
 
-    Returns:
-        The margin the ramp should actually target.
+
+@dataclass(frozen=True)
+class FCFProfile:
+    """The company's historical free cash flow, as margins of revenue."""
+
+    fcf: list[float | None]
+    margins: list[float | None]
+    current_margin: float | None
+    basis: str
+    """How FCF was measured for the latest year: "cfo_capex_sbc" (operating
+    cash flow - capex - stock-based compensation), "cfo_capex" (SBC not
+    deducted), "nopat_proxy" (operating income after tax, when cash flows
+    aren't reported) or "unavailable"."""
+
+
+def compute_fcf_profile(
+    history: FinancialHistory,
+    treat_sbc_as_expense: bool = True,
+    tax_rate: float = DEFAULT_TAX_RATE,
+    lookback_years: int = 3,
+) -> FCFProfile:
+    """Free cash flow per year from reported cash flows.
+
+    Stock-based compensation is deducted by default: it is a real cost to
+    shareholders, paid in dilution instead of cash, and since the model
+    divides by today's diluted share count (it doesn't project future
+    dilution), not deducting it would count that cost nowhere.
+
+    The current margin is revenue-weighted over the last `lookback_years`
+    with data, smoothing single-year working-capital swings.
     """
-    if current_operating_margin is None:
-        return target_fcf_margin
-    return max(target_fcf_margin, current_operating_margin)
-
-
-def compute_adaptive_projection_months(historical_growth_annual: float, requested_months: int) -> int:
-    """Extends the explicit projection horizon for genuinely high-growth
-    companies, as a floor on top of whatever was requested.
-
-    A standard 5-year-explicit-plus-Gordon-terminal DCF structurally
-    implies a low terminal trading multiple (verified: ~2.6x EV/Revenue
-    under typical assumptions, versus the 6x-30x+ range real growth/quality
-    companies actually trade at) because it assumes an abrupt deceleration
-    to a modest perpetual growth rate right after the explicit window ends.
-    For a company still compounding at a high historical rate, 5 years is
-    too short a runway to capture much of its real value transparently as
-    discounted explicit cash flow — extending the window lets more of that
-    value show up as visible, auditable cash flow instead of being
-    compressed into a single terminal-value formula forced to assume
-    deceleration happens sooner than a fast-growing company's own history
-    suggests is likely.
-
-    This does not fully close the gap to market price for very
-    high-multiple growth stocks on its own (that gap reflects a deeper,
-    well-known limitation of vanilla DCF for such names — see the
-    `solve_implied_terminal_growth` reverse-DCF technique for how
-    professional growth investors actually handle this), but it is a real,
-    defensible improvement independent of that.
-
-    Args:
-        historical_growth_annual: The company's own historical revenue CAGR.
-        requested_months: The caller's requested projection horizon.
-
-    Returns:
-        The greater of `requested_months` and a growth-scaled minimum —
-        120 months (10 years) for CAGR >= 30%, 84 months (7 years) for
-        CAGR >= 15%, otherwise the standard 60 months (5 years).
-    """
-    if historical_growth_annual >= 0.30:
-        minimum = 120
-    elif historical_growth_annual >= 0.15:
-        minimum = 84
-    else:
-        minimum = 60
-    return max(requested_months, minimum)
-
-
-def solve_implied_terminal_growth(
-    mrr_engine: "MRRProjectionEngine",
-    projection_months: int,
-    historical_growth_annual: float,
-    wacc: float,
-    target_fcf_margin: float,
-    starting_fcf_margin: Optional[float],
-    shares_outstanding: float,
-    target_price: float,
-    max_iterations: int = 60,
-) -> Optional[float]:
-    """Reverse DCF: solves for the terminal growth rate that makes the
-    model's value per share equal the current market price, holding every
-    other assumption (WACC, margin, near-term growth) at its center-case
-    value.
-
-    This is the standard "expectations investing" technique professional
-    growth investors use specifically because vanilla DCF systematically
-    disagrees with market price for high-multiple growth/quality stocks —
-    rather than asking "what is this stock worth" (a question a 5-10 year
-    DCF answers only approximately for such names), it asks "what would I
-    need to believe for the current price to make sense," which is a
-    question ANY listed company's price can be reverse-engineered against,
-    regardless of sector. The output is directly interpretable: compare the
-    implied rate to the company's own historical growth and to peers, and
-    judge for yourself whether the market's implicit assumption is
-    reasonable — that judgment is the actual investment decision, not a
-    single DCF point estimate.
-
-    Uses bisection since value-per-share is monotonically increasing in the
-    terminal growth rate (holding WACC fixed) — a larger perpetual growth
-    assumption always raises the Gordon-growth terminal value.
-
-    Args:
-        mrr_engine: The MRRProjectionEngine for this company (reprojected
-            at each candidate growth rate, since terminal growth is also
-            the fade target the revenue trajectory converges toward).
-        projection_months: The projection horizon to use.
-        historical_growth_annual: The company's own historical revenue CAGR.
-        wacc: The discount rate, held fixed.
-        target_fcf_margin: The effective margin target, held fixed.
-        starting_fcf_margin: The margin ramp's starting point, held fixed.
-        shares_outstanding: Diluted shares outstanding.
-        target_price: The price to solve for (typically current market price).
-        max_iterations: Bisection iteration cap.
-
-    Returns:
-        The implied terminal growth rate, or None if no solution exists in
-        a sane [-0.05, wacc - 0.001] search band (e.g. the target price is
-        implausibly high even at growth rates approaching WACC, where the
-        Gordon-growth formula diverges).
-    """
-    lower, upper = -0.05, wacc - 0.001
-    if upper <= lower:
-        return None
-
-    def value_at(g: float) -> float:
-        mrr_df = mrr_engine.project(projection_months, terminal_growth_annual=g, historical_growth_annual=historical_growth_annual)
-        dcf_model = DCFValuationModel(
-            wacc=wacc, terminal_growth=g, target_fcf_margin=target_fcf_margin, starting_fcf_margin=starting_fcf_margin
-        )
-        return dcf_model.value(mrr_df, shares_outstanding).value_per_share
-
-    value_at_lower, value_at_upper = value_at(lower), value_at(upper)
-    if not (value_at_lower <= target_price <= value_at_upper):
-        return None  # target price is outside what's reachable in this band
-
-    for _ in range(max_iterations):
-        mid = (lower + upper) / 2
-        value_at_mid = value_at(mid)
-        if abs(value_at_mid - target_price) < 0.01:
-            return mid
-        if value_at_mid < target_price:
-            lower = mid
+    fcf: list[float | None] = []
+    bases: list[str] = []
+    for i in range(len(history.fiscal_years)):
+        cfo, capex, sbc = history.operating_cash_flow[i], history.capex[i], history.stock_based_comp[i]
+        op_income = history.operating_income[i]
+        if cfo is not None and capex is not None:
+            deduct_sbc = treat_sbc_as_expense and sbc is not None
+            fcf.append(cfo - capex - (sbc if deduct_sbc else 0.0))
+            bases.append("cfo_capex_sbc" if deduct_sbc else "cfo_capex")
+        elif op_income is not None:
+            fcf.append(op_income * (1 - tax_rate))
+            bases.append("nopat_proxy")
         else:
-            upper = mid
-    return (lower + upper) / 2
+            fcf.append(None)
+            bases.append("unavailable")
+
+    margins = [f / r if f is not None and r else None for f, r in zip(fcf, history.revenue, strict=True)]
+    recent = [(f, r) for f, r in zip(fcf, history.revenue, strict=True) if f is not None and r][-lookback_years:]
+    current = sum(f for f, _ in recent) / sum(r for _, r in recent) if recent else None
+    if current is not None:
+        current = float(np.clip(current, -0.60, 0.70))
+    return FCFProfile(fcf=fcf, margins=margins, current_margin=current, basis=bases[-1] if bases else "unavailable")
 
 
-# How the NRR signal (from the Gross Churn Rate / expansion sliders)
-# scales the historical-CAGR growth anchor: multiplicatively, not
-# additively. At the default 110% NRR, growth is nudged up 10% from the
-# historical baseline; at a lower, higher-churn NRR, growth scales down
-# proportionally. This ties the one growth-relevant slider actually
-# exposed in the UI (Gross Churn Rate) to a visible, meaningful change in
-# the projection, without needing a second "growth override" input. See
-# `MRRProjectionEngine.project()` for the actual application of this.
+def default_target_margin(current_margin: float | None) -> tuple[float, str]:
+    """(target margin, source) used when the user hasn't set one.
+
+    Defaults to holding the company's current FCF margin ("hold today's
+    economics"). Only when the company has no usable history or isn't
+    FCF-positive does it fall back to a generic steady-state margin, which
+    is labelled as such so the UI can flag it.
+    """
+    if current_margin is None or current_margin <= 0:
+        return GENERIC_TARGET_MARGIN, "generic_default"
+    return current_margin, "current"
+
+
+def compute_adaptive_projection_years(growth_anchor: float, requested_years: int | None = None) -> int:
+    """Explicit forecast length. A company still growing fast needs a longer
+    runway before the terminal value's assumption of steady, modest growth
+    becomes reasonable: 10 years at >= 30% growth, 7 at >= 15%, else 5.
+    An explicit request always wins."""
+    if requested_years:
+        return int(requested_years)
+    if growth_anchor >= 0.30:
+        return 10
+    if growth_anchor >= 0.15:
+        return 7
+    return 5
+
+
+# ---------------------------------------------------------------------------
+# The vectorized DCF
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CompanyInputs:
+    """The facts about the company that every scenario shares."""
+
+    base_revenue: float
+    """Last reported fiscal-year revenue (year 0)."""
+    starting_margin: float
+    """Current FCF margin; the margin path starts here."""
+    net_cash: float
+    """Cash and marketable securities - debt - minority interest."""
+    shares: float
+    """Diluted shares outstanding."""
 
 
 @dataclass
-class SaaSMetrics:
-    """Manually-calibrated SaaS unit economics.
+class DCFOutputs:
+    """Per-scenario DCF results; every array has a leading scenario axis."""
 
-    NRR/gross churn/CAC are not exposed by any free structured financial
-    API — SEC EDGAR's XBRL tags don't cover them, and neither does Alpha
-    Vantage. They're disclosed in prose inside 10-K MD&A sections and
-    investor letters. This class is the documented, explicit ingestion
-    point for those researched inputs (or, in the web app, the values
-    the ControlPanel sliders set).
+    revenue: np.ndarray  # (T, N)
+    growth: np.ndarray  # (T, N)
+    margins: np.ndarray  # (T, N)
+    fcf: np.ndarray  # (T, N)
+    discount_factors: np.ndarray  # (T, N), mid-year
+    pv_fcf: np.ndarray  # (T,)
+    terminal_value: np.ndarray  # (T,)
+    pv_terminal: np.ndarray  # (T,)
+    enterprise_value: np.ndarray  # (T,)
+    equity_value: np.ndarray  # (T,)
+    value_per_share: np.ndarray  # (T,)
+
+
+def run_dcf(
+    company: CompanyInputs,
+    near_term_growth: ArrayLike,
+    target_margin: ArrayLike,
+    terminal_growth: ArrayLike,
+    wacc: ArrayLike,
+    years: int,
+) -> DCFOutputs:
+    """Values every scenario at once. Scenario inputs may be scalars or 1-D
+    arrays of a common length T; scalars are broadcast.
+
+    Scenarios where WACC <= terminal growth have no finite Gordon terminal
+    value and come back as NaN.
     """
+    if years < 1:
+        raise ValueError("years must be >= 1")
+    g0, m_target, g_term, w = np.broadcast_arrays(
+        *(np.atleast_1d(np.asarray(x, dtype=float)) for x in (near_term_growth, target_margin, terminal_growth, wacc))
+    )
+    t = np.arange(1, years + 1, dtype=float)
 
-    gross_logo_churn_annual: float = 0.07
-    expansion_revenue_annual: float = 0.17
-    cac: float = 14_000.0
-    arpu_annual: float = 38_000.0
-    new_logo_growth_rate_annual: float = 0.18
-    gross_margin: float = 0.80
+    fade = (t - 1) / (years - 1) if years > 1 else np.zeros(1)
+    growth = g0[:, None] + (g_term - g0)[:, None] * fade[None, :]
+    revenue = company.base_revenue * np.cumprod(1.0 + growth, axis=1)
 
-    @property
-    def net_revenue_retention(self) -> float:
-        """Annual NRR implied by gross logo churn net of expansion revenue."""
-        return max(1.0 - self.gross_logo_churn_annual + self.expansion_revenue_annual, 0.5)
+    margins = company.starting_margin + (m_target - company.starting_margin)[:, None] * (t / years)[None, :]
+    fcf = revenue * margins
 
-    @property
-    def monthly_retention(self) -> float:
-        """Effective monthly MRR retention rate implied by annual NRR."""
-        return self.net_revenue_retention ** (1 / 12)
+    discount_factors = (1.0 + w)[:, None] ** -(t - 0.5)[None, :]
+    pv_fcf = (fcf * discount_factors).sum(axis=1)
 
-    @property
-    def monthly_new_logo_growth(self) -> float:
-        """Effective monthly new-logo bookings growth rate implied by the annual rate."""
-        return (1 + self.new_logo_growth_rate_annual) ** (1 / 12) - 1
+    with np.errstate(divide="ignore", invalid="ignore"):
+        terminal_value = np.where(w > g_term, fcf[:, -1] * (1.0 + g_term) / (w - g_term), np.nan)
+    pv_terminal = terminal_value * (1.0 + w) ** -years
 
-    @property
-    def cac_payback_months(self) -> float:
-        """Months to recover CAC from gross-margin-adjusted ARPU."""
-        monthly_arpu = self.arpu_annual / 12
-        return self.cac / (monthly_arpu * self.gross_margin)
+    enterprise_value = pv_fcf + pv_terminal
+    equity_value = enterprise_value + company.net_cash
+    value_per_share = equity_value / company.shares if company.shares else np.full_like(equity_value, np.nan)
+
+    return DCFOutputs(
+        revenue=revenue,
+        growth=growth,
+        margins=margins,
+        fcf=fcf,
+        discount_factors=discount_factors,
+        pv_fcf=pv_fcf,
+        terminal_value=terminal_value,
+        pv_terminal=pv_terminal,
+        enterprise_value=enterprise_value,
+        equity_value=equity_value,
+        value_per_share=value_per_share,
+    )
 
 
-class CohortDecayModel:
-    """Projects a single monthly cohort's MRR decay/growth over time.
+def exit_multiple_value_per_share(
+    company: CompanyInputs, outputs: DCFOutputs, wacc: ArrayLike, years: int, ev_revenue_multiple: float
+) -> np.ndarray:
+    """Cross-check: replaces the Gordon terminal value with an EV/Revenue
+    exit multiple applied to final-year revenue, discounted the same way."""
+    w = np.atleast_1d(np.asarray(wacc, dtype=float))
+    pv_exit = outputs.revenue[:, -1] * ev_revenue_multiple * (1.0 + w) ** -years
+    equity = outputs.pv_fcf + pv_exit + company.net_cash
+    return equity / company.shares if company.shares else np.full_like(equity, np.nan)
 
-    Each cohort's MRR evolves as MRR_t = MRR_0 * r^t, where r is the
-    effective monthly retention rate implied by NRR. r > 1 represents net
-    expansion outpacing churn; r < 1 represents net contraction.
+
+def value_per_share(
+    company: CompanyInputs,
+    near_term_growth: float,
+    target_margin: float,
+    terminal_growth: float,
+    wacc: float,
+    years: int,
+) -> float:
+    """Scalar convenience wrapper around `run_dcf` for a single scenario."""
+    return float(run_dcf(company, near_term_growth, target_margin, terminal_growth, wacc, years).value_per_share[0])
+
+
+# ---------------------------------------------------------------------------
+# Reverse DCF ("expectations investing")
+# ---------------------------------------------------------------------------
+
+IMPLIED_GROWTH_BOUNDS = (-0.50, 1.50)
+
+
+def solve_implied_near_term_growth(
+    company: CompanyInputs,
+    price: float,
+    target_margin: float,
+    terminal_growth: float,
+    wacc: float,
+    years: int,
+    tolerance: float = 1e-6,
+    max_iterations: int = 200,
+) -> float | None:
+    """The year-1 revenue growth rate at which the model's value per share
+    equals `price`, holding margin, terminal growth, WACC and horizon fixed.
+
+    This compares like with like: a near-term growth rate the market
+    implies, next to the company's own recent growth. (Solving for the
+    *terminal* rate instead, as an earlier version did, produced a perpetual
+    rate that is almost always far below any growth company's history — so
+    nearly every stock looked "conservatively priced".)
+
+    Uses bracketed bisection on the sign of value - price, so it works
+    whether value rises with growth (positive margins) or falls with it
+    (a business that loses more as it grows). Returns None when no rate in
+    [-50%, +150%] reproduces the price.
     """
+    if not price or price <= 0:
+        return None
 
-    def __init__(self, monthly_retention: float) -> None:
-        """
-        Args:
-            monthly_retention: Effective monthly retention rate, r.
-        """
-        self.r = monthly_retention
+    def gap(g: float) -> float:
+        return value_per_share(company, g, target_margin, terminal_growth, wacc, years) - price
 
-    def decay_curve(self, initial_mrr: float, months: int) -> np.ndarray:
-        """Returns the MRR contributed by a single cohort over `months` periods.
-
-        Args:
-            initial_mrr: The cohort's MRR in its first month.
-            months: Number of months to project.
-
-        Returns:
-            A NumPy array of shape (months,) where element t equals
-            initial_mrr * r^t.
-        """
-        t = np.arange(months)
-        return initial_mrr * (self.r**t)
-
-
-class MRRProjectionEngine:
-    """Aggregates all live cohorts into a full monthly MRR trajectory."""
-
-    def __init__(self, cohort_model: CohortDecayModel, saas_metrics: SaaSMetrics, starting_mrr: float) -> None:
-        """
-        Args:
-            cohort_model: The CohortDecayModel driving each cohort's decay curve.
-            saas_metrics: Calibrated SaaS unit economics (drives new-logo growth).
-            starting_mrr: MRR of the pre-existing book of business at month 0.
-        """
-        self.cohort_model = cohort_model
-        self.saas = saas_metrics
-        self.starting_mrr = starting_mrr
-
-    def project(
-        self,
-        months: int,
-        terminal_growth_annual: float = 0.03,
-        historical_growth_annual: Optional[float] = None,
-    ) -> pd.DataFrame:
-        """Projects total revenue/MRR month by month for `months` periods.
-
-        The starting growth rate is anchored in the company's own
-        historical revenue CAGR (see `compute_historical_revenue_cagr()`)
-        rather than a generic assumption applied uniformly to every
-        company — this is what lets a genuine high-growth SaaS company
-        and a decelerating mega-cap each get a growth trajectory that
-        actually reflects their own history, and what generalizes this
-        engine beyond SaaS to any public company with reported financials.
-
-        The NRR implied by the churn/expansion inputs scales that
-        historical anchor multiplicatively (higher retention/expansion =
-        modestly faster growth than the historical baseline; higher churn
-        = modestly slower), and the resulting rate linearly fades toward
-        `terminal_growth_annual` over the projection horizon — so the
-        explicit forecast smoothly converges into exactly the growth rate
-        the DCF's own terminal-value formula assumes happens forever after
-        that point, rather than holding an elevated rate constant for the
-        full window (which, verified empirically during development,
-        produces implausible multi-year CAGRs regardless of company size).
-
-        Args:
-            months: Number of months to project.
-            terminal_growth_annual: The long-run annual growth rate the
-                projection fades toward by the end of the horizon — should
-                match the DCF's own terminal growth assumption.
-            historical_growth_annual: The company's own historical revenue
-                CAGR (from `compute_historical_revenue_cagr()`). Falls back
-                to `self.saas.new_logo_growth_rate_annual` if not provided
-                (e.g. insufficient financial history).
-
-        Returns:
-            A DataFrame with columns: month, total_mrr, new_mrr (the
-            month-over-month dollar change, not a cohort-specific figure),
-            and arr.
-        """
-        nrr = self.saas.net_revenue_retention
-        base_growth_annual = (
-            historical_growth_annual if historical_growth_annual is not None else self.saas.new_logo_growth_rate_annual
-        )
-        g_start_annual = max(min(base_growth_annual * nrr, 1.00), -0.35)
-
-        g_start_monthly = (1 + g_start_annual) ** (1 / 12) - 1
-        g_end_monthly = (1 + terminal_growth_annual) ** (1 / 12) - 1
-
-        total_mrr = np.zeros(months)
-        total_mrr[0] = self.starting_mrr
-        revenue = self.starting_mrr
-
-        for t in range(1, months):
-            fade_progress = t / (months - 1) if months > 1 else 1.0
-            g_t = g_start_monthly + (g_end_monthly - g_start_monthly) * fade_progress
-            revenue = revenue * (1 + g_t)
-            total_mrr[t] = revenue
-
-        incremental = np.diff(total_mrr, prepend=self.starting_mrr)
-        incremental[0] = 0.0
-
-        df = pd.DataFrame(
-            {
-                "month": np.arange(1, months + 1),
-                "total_mrr": total_mrr,
-                "new_mrr": incremental,
-            }
-        )
-        df["arr"] = df["total_mrr"] * 12
-        return df
+    lo, hi = IMPLIED_GROWTH_BOUNDS
+    f_lo, f_hi = gap(lo), gap(hi)
+    if not (np.isfinite(f_lo) and np.isfinite(f_hi)) or f_lo * f_hi > 0:
+        return None
+    for _ in range(max_iterations):
+        mid = (lo + hi) / 2
+        f_mid = gap(mid)
+        if abs(hi - lo) < tolerance or f_mid == 0:
+            return mid
+        if f_lo * f_mid < 0:
+            hi, f_hi = mid, f_mid
+        else:
+            lo, f_lo = mid, f_mid
+    return (lo + hi) / 2
 
 
-@dataclass
-class DCFResult:
-    """Output of a single DCF valuation run."""
+def solve_implied_target_margin(
+    company: CompanyInputs,
+    price: float,
+    near_term_growth: float,
+    terminal_growth: float,
+    wacc: float,
+    years: int,
+) -> float | None:
+    """The steady-state FCF margin at which value per share equals `price`,
+    holding growth, terminal growth, WACC and horizon fixed.
 
-    pv_fcf: float
-    pv_terminal: float
-    enterprise_value: float
-    value_per_share: float
-    annual_projection: pd.DataFrame
+    Value is exactly linear in the target margin (every year's FCF and the
+    terminal value are), so two evaluations give the answer in closed form.
+    Returns None when the implied margin is outside [-100%, +100%] or growth
+    is too low for margin to matter.
+    """
+    if not price or price <= 0:
+        return None
+    v0 = value_per_share(company, near_term_growth, 0.0, terminal_growth, wacc, years)
+    v1 = value_per_share(company, near_term_growth, 1.0, terminal_growth, wacc, years)
+    slope = v1 - v0
+    if not (np.isfinite(v0) and np.isfinite(v1)) or slope <= 0:
+        return None
+    implied = (price - v0) / slope
+    return float(implied) if -1.0 <= implied <= 1.0 else None
 
 
-class DCFValuationModel:
-    """5-year DCF with Gordon-growth terminal value, driven by an MRR trajectory."""
+# ---------------------------------------------------------------------------
+# Local sensitivities (for the frontend's instant preview)
+# ---------------------------------------------------------------------------
 
-    def __init__(
-        self, wacc: float, terminal_growth: float, target_fcf_margin: float, starting_fcf_margin: Optional[float] = None
-    ) -> None:
-        """
-        Args:
-            wacc: Discount rate (decimal), typically CAPM-derived.
-            terminal_growth: Perpetuity growth rate for the terminal value.
-            target_fcf_margin: Steady-state free cash flow margin assumption
-                the ramp reaches by the end of the projection horizon.
-            starting_fcf_margin: The margin the ramp starts from in year 1.
-                Should be the company's own current operating margin (see
-                `compute_current_operating_margin()`) when available — an
-                already-profitable mature company shouldn't be modeled as
-                if it starts 20 points below its target and has to "ramp
-                up" to it. Falls back to `target_fcf_margin - 0.20` if not
-                provided (the previous behavior, appropriate when no real
-                margin data is available).
-        """
-        self.wacc = wacc
-        self.g = terminal_growth
-        self.target_fcf_margin = target_fcf_margin
-        self.starting_fcf_margin = starting_fcf_margin
 
-    def project_annual_fcf(self, mrr_df: pd.DataFrame) -> pd.DataFrame:
-        """Converts a monthly MRR trajectory into annual revenue and FCF.
+@dataclass(frozen=True)
+class Sensitivities:
+    """d(value per share)/d(input), per 1.0 of the input (e.g. per 100
+    percentage points), by central finite differences around the base case."""
 
-        FCF margin ramps linearly from `starting_fcf_margin` (the
-        company's own current margin, when available) toward
-        `target_fcf_margin` over the projection horizon.
-        """
-        annual = mrr_df.groupby((mrr_df["month"] - 1) // 12).agg(arr_end=("arr", "last")).reset_index(drop=True)
-        annual["revenue"] = annual["arr_end"]
+    near_term_growth: float
+    target_margin: float
+    terminal_growth: float
 
-        n_years = len(annual)
-        start_margin = (
-            self.starting_fcf_margin if self.starting_fcf_margin is not None else max(self.target_fcf_margin - 0.20, -0.05)
-        )
-        margins = np.linspace(start_margin, self.target_fcf_margin, n_years)
-        annual["fcf_margin"] = margins
-        annual["fcf"] = annual["revenue"] * annual["fcf_margin"]
-        annual["year"] = np.arange(1, n_years + 1)
-        return annual[["year", "revenue", "fcf_margin", "fcf"]]
 
-    def value(
-        self,
-        mrr_df: pd.DataFrame,
-        shares_outstanding: float,
-        wacc: Optional[float] = None,
-        terminal_growth: Optional[float] = None,
-    ) -> DCFResult:
-        """Discounts projected FCF plus terminal value to a per-share intrinsic value.
+def compute_sensitivities(
+    company: CompanyInputs,
+    near_term_growth: float,
+    target_margin: float,
+    terminal_growth: float,
+    wacc: float,
+    years: int,
+) -> Sensitivities:
+    def central(dx: float, field: str) -> float:
+        kwargs = dict(near_term_growth=near_term_growth, target_margin=target_margin, terminal_growth=terminal_growth)
+        up, down = dict(kwargs), dict(kwargs)
+        up[field] += dx
+        down[field] -= dx
+        if field == "terminal_growth" and up[field] >= wacc:
+            # Stay clear of the Gordon singularity: one-sided difference.
+            up[field] = kwargs[field]
+            dx_up = 0.0
+        else:
+            dx_up = dx
+        v_up = value_per_share(company, wacc=wacc, years=years, **up)
+        v_down = value_per_share(company, wacc=wacc, years=years, **down)
+        return float((v_up - v_down) / (dx_up + dx))
 
-        Args:
-            mrr_df: Output of `MRRProjectionEngine.project()`.
-            shares_outstanding: Diluted shares outstanding.
-            wacc: Optional override of the instance's discount rate (used by
-                the Monte Carlo simulator's scenario runs).
-            terminal_growth: Optional override of the instance's terminal
-                growth rate.
-
-        Returns:
-            A DCFResult with enterprise value, per-share value, and the
-            underlying annual projection.
-        """
-        wacc = self.wacc if wacc is None else wacc
-        g = self.g if terminal_growth is None else terminal_growth
-
-        annual = self.project_annual_fcf(mrr_df)
-        discount_factors = 1 / (1 + wacc) ** annual["year"]
-        pv_fcf = float((annual["fcf"] * discount_factors).sum())
-
-        terminal_fcf = annual["fcf"].iloc[-1] * (1 + g)
-        terminal_value = terminal_fcf / (wacc - g) if wacc > g else float("nan")
-        pv_terminal = float(terminal_value * discount_factors.iloc[-1])
-
-        enterprise_value = pv_fcf + pv_terminal
-        value_per_share = enterprise_value / shares_outstanding if shares_outstanding else float("nan")
-
-        return DCFResult(
-            pv_fcf=pv_fcf,
-            pv_terminal=pv_terminal,
-            enterprise_value=enterprise_value,
-            value_per_share=value_per_share,
-            annual_projection=annual,
-        )
-
-    def value_with_exit_multiple(
-        self,
-        mrr_df: pd.DataFrame,
-        shares_outstanding: float,
-        ev_revenue_exit_multiple: float,
-        wacc: Optional[float] = None,
-    ) -> float:
-        """Cross-checks the Gordon-growth terminal value against an independent
-        exit-multiple method: instead of assuming a perpetuity growth rate,
-        this applies an EV/Revenue multiple to Year-5 revenue as the terminal
-        value, discounted the same way as the Gordon-growth case.
-
-        Relying on a single terminal-value formula is a known DCF failure
-        mode — Gordon growth is highly sensitive to the (wacc - g) spread,
-        while an exit multiple grounds the terminal value in how the market
-        actually prices comparable companies. Triangulating between the two
-        is standard practice, not a refinement; this method exists so the
-        API can report both rather than presenting one number as certain.
-
-        Args:
-            mrr_df: Output of `MRRProjectionEngine.project()`.
-            shares_outstanding: Diluted shares outstanding.
-            ev_revenue_exit_multiple: Assumed EV/Revenue multiple applied to
-                Year-5 revenue. This is a documented assumption (see
-                `DEFAULT_EV_REVENUE_EXIT_MULTIPLE` in this module), not a
-                fetched figure — no free API provides live peer multiples.
-            wacc: Optional override of the instance's discount rate.
-
-        Returns:
-            Value per share under the exit-multiple terminal value method.
-        """
-        wacc = self.wacc if wacc is None else wacc
-        annual = self.project_annual_fcf(mrr_df)
-        discount_factors = 1 / (1 + wacc) ** annual["year"]
-        pv_fcf = float((annual["fcf"] * discount_factors).sum())
-
-        final_year_revenue = float(annual["revenue"].iloc[-1])
-        exit_enterprise_value = final_year_revenue * ev_revenue_exit_multiple
-        pv_exit = float(exit_enterprise_value * discount_factors.iloc[-1])
-
-        enterprise_value = pv_fcf + pv_exit
-        return enterprise_value / shares_outstanding if shares_outstanding else float("nan")
+    return Sensitivities(
+        near_term_growth=central(0.01, "near_term_growth"),
+        target_margin=central(0.01, "target_margin"),
+        terminal_growth=central(0.0025, "terminal_growth"),
+    )

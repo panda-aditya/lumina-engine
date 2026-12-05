@@ -1,30 +1,52 @@
 # Usage Guide
 
 ## Starting up
-1. Start the backend (`uvicorn main:app --reload --port 8000` from `backend/`).
-2. Start the frontend (`npm run dev` from `frontend/`).
-3. Open http://localhost:3000.
+1. Start the backend: `uvicorn main:app --reload --port 8000` from `backend/`.
+2. Start the frontend: `npm run dev` from `frontend/`.
+3. Open http://localhost:3000, type a ticker and press Enter.
 
 ## Reading the dashboard
 
-**Data-source indicator.** Shows whether financials/market data/risk-free rate are live or demo, and — if demo — the specific reason (no key configured, rate limit reached, stale/invalid response, network failure). Demo mode isn't an error state; it's a deliberate fallback so every downstream feature still works with realistic synthetic numbers.
+**Data-source badge.** Whether financials, market data and the risk-free rate are live or demo, and why if demo (no key configured, rate limit, invalid response, network failure). Demo data is a deliberate fallback, not an error, and it is never mixed with live data: if one source is demo, the whole valuation uses the fictional demo company.
 
-**Hero headline.** Idle state prompts for a ticker; once loaded, it becomes the model's own verdict — the base-case value per share and the percentage gap to the live market price.
+**Hero headline.** The company, its value per share (the base-case DCF) and the gap to the current price.
 
-**Metrics grid.** Headline value (with both terminal-value methods shown), CAPM-derived WACC, implied margin of safety, and the company's real trading multiple vs. this model's assumed exit multiple.
+**Metrics grid.**
+- Value per share, with an exit-multiple cross-check.
+- WACC, with cost of equity, beta and the company's actual debt weight.
+- Margin of safety: value per share vs. price.
+- The stock's current EV/Revenue next to the generic exit multiple.
 
-**Market Expectations panel.** The most decision-relevant output: the perpetual growth rate the current market price implies (reverse DCF), next to the company's actual historical growth rate. A large gap here is more informative than the raw over/undervalued percentage alone — it tells you specifically what the market is betting on.
+**Data notes.** Anything the backend found worth flagging in the filings: a truncated revenue history, a likely stock split, a missing tag, a clipped beta, or a generic margin default.
 
-**Calculation stepper.** The pipeline stages (starting revenue → cohort decay/growth → FCF projection → DCF discounting → Monte Carlo), with live numbers that animate as sliders move.
+**What the Market Is Pricing In.** The reverse DCF. It shows the near-term revenue growth today's price implies, next to the company's recent growth (the same kind of number), and the FCF margin the price implies, next to today's margin. If the price needs much faster growth than the company has been delivering, or a margin it has never reached, that tells you what the market is betting on.
 
-**Revenue trajectory chart.** Historical reported revenue flowing into the projected trajectory, with a "today" marker — the direct visual explanation for why the growth assumption looks the way it does.
+**Revenue trajectory.** Reported revenue flowing into the projection, with a "today" marker. Hover a bar for revenue and free cash flow.
 
-**Sensitivity heatmap.** A WACC × terminal-growth grid, color-coded by whether that combination implies under- or overvaluation — makes the DCF's known sensitivity to that spread visible rather than hidden behind one number.
+**Valuation pipeline.** Six steps with the real intermediate numbers:
+1. final-year revenue;
+2. final-year FCF;
+3. present value of the forecast;
+4. present value of the terminal value (and its share of enterprise value);
+5. equity value (enterprise value + cash − debt − minority interest);
+6. value per share (÷ diluted shares).
 
-**Sliders (Target FCF Margin, Gross Churn, Terminal Growth).** Drag to see an instant client-side estimate, confirmed by a real backend recalculation ~300ms later.
+**Monte Carlo distribution.** P10–P90 of value per share across 5,000 scenarios. The subtitle states exactly what varies and by how much.
+
+**Sensitivity heatmap.** Value per share across WACC ± 2 points and terminal growth ± 1 point, coloured against the current price.
+
+## Assumptions panel
+
+- **Near-term revenue growth.** Next year's growth; it fades linearly to terminal growth by the end of the forecast. Default: the company's recency-weighted recent growth.
+- **Target FCF margin.** The FCF margin reached in the final forecast year, moving linearly from today's. Default: the company's current FCF margin. Lowering it below the current margin lowers the value; there is no hidden floor.
+- **Terminal growth.** Perpetual growth after the forecast. Default 2.5%. It must stay at least 1 point below WACC.
+- **Count stock-based compensation as a cost.** On by default. SBC is paid in dilution; since the model divides by today's share count, leaving it out would count that cost nowhere.
+- **Reset to company defaults.** Returns every slider to the company's own defaults.
+
+Moving a slider shows an instant estimate (marked "~"). It comes from the backend's own sensitivities, so it is exact for margin moves and close for growth moves. The backend confirms about 300 ms after you stop.
 
 ## Interpreting results
-- Demo-mode numbers are illustrative only — don't treat them as a real opinion on any company.
-- A large gap between the Gordon-growth and exit-multiple cross-checks signals the valuation is less certain than either number alone suggests.
-- For SaaS-style companies, treat churn/NRR sliders as literal inputs; for other sectors, treat them as general growth-quality dials.
-- This tool is built for standard operating companies (tech, retail, industrials, consumer); it isn't designed for banks, REITs, or insurers.
+- Demo-mode numbers are illustrative only. Don't treat them as an opinion on any company.
+- The default assumptions hold today's economics (recent growth, current margin). For a company whose margins are still scaling, that is conservative by design. Use the implied-margin reading to see what the market assumes instead.
+- A wide gap between the Gordon-growth value and the exit-multiple cross-check means the valuation is less certain than either number suggests.
+- Built for operating companies (technology, retail, industrials, consumer). It isn't designed for banks, insurers or REITs.

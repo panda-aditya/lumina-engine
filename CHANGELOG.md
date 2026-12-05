@@ -3,6 +3,51 @@
 All notable changes to Lumina Engine are documented here. Pre-1.0 development (below) is grouped by milestone rather than tagged releases, since this repository is being published from a working local project rather than a tagged git history. Going forward, use [Semantic Versioning](https://semver.org/) with real git tags for new changes.
 
 ## [Unreleased]
+
+### Phase 0: base model fixes ([audit](docs/audit-and-sentiment-roadmap.md))
+
+**Data layer**
+- New `sec_parser.py`. XBRL facts are keyed by period end date: only ~365-day 10-K durations count as annual, and the latest-filed value wins. Before, the parser keyed by the filing's fiscal year, so comparative and Q4 rows could overwrite annual revenue (C1).
+- Tag fallbacks are chosen per period, and a missing tag stays missing instead of becoming 0, which had doubled some companies' margins (C2).
+- The parser reads operating cash flow, capex (plus capitalized software), stock-based compensation, cash and marketable securities, debt, minority interest and the diluted share count, with a cover-page cross-check for stock splits (M1, M7).
+- Golden-file tests against the 10-K figures of Apple, Microsoft, Datadog, Walmart and NVIDIA, from recorded `companyfacts` fixtures (`scripts/record_sec_fixtures.py`).
+
+**Model**
+- Replaced the monthly MRR/cohort engine with one vectorized annual free-cash-flow DCF, shared by the base case, Monte Carlo, the sensitivity grid and the solvers. The unused cohort-decay code is gone (C9), and revenue conventions are consistent (C10).
+- Free cash flow = operating cash flow − capex − SBC (toggle), instead of a pre-tax operating-margin proxy (M1).
+- Enterprise value is bridged to equity value: + cash and investments − debt − minority interest (C3). The market EV/Revenue multiple now uses a real enterprise value.
+- The target-margin slider defaults to the current margin and moves the value in both directions; it is no longer a hidden floor (C4).
+- Churn/NRR/CAC inputs replaced with general levers: near-term growth, target FCF margin, terminal growth (C5, M4).
+- Growth anchor: recency-weighted YoY growth instead of an endpoint CAGR (M2, partly; the base-rate fade is Phase 2).
+- WACC uses the company's market-value debt weight (capped at 60%), a cost of debt of risk-free + 1.5%, and beta clipped to [0.3, 3.0] (M3, partly).
+- Reverse DCF solves for market-implied near-term growth and target margin, compared with the company's own growth and margin (C6).
+- The headline value and the margin of safety use the same number (C7).
+- Monte Carlo varies near-term growth and target margin by the company's own historical volatility, plus beta and terminal growth; terminal-growth draws are centred, removing the upward bias (C8, M5).
+- Backend sensitivities drive the frontend's instant preview, replacing hard-coded elasticities.
+
+**Security**
+- Next.js 16.5.0: clears 1 critical, 4 high and 1 moderate advisory (S1).
+- API keys are redacted from logs and error text (S2).
+- Per-request API keys removed from the request model; demo fallbacks are cached for 30 s only (S3).
+- Unexpected errors return a generic 502; details are logged with keys redacted (S4).
+- Ticker and CIK input validation; CORS origins configurable via `FRONTEND_ORIGINS`.
+
+**Engineering**
+- `main.py` split into `schemas.py`, `valuation_service.py` (pure, testable), `cache.py` and `http_utils.py`.
+- Per-source bounded TTL caches with single-flight loading; external data loaded in parallel. Warm requests take ~5 ms (previously ~190 ms).
+- SEC requests use `SEC_USER_AGENT` everywhere, including the ticker map.
+- pandas removed. Test and lint tools moved to `requirements-dev.txt`.
+- Backend: 96 tests replace the previous 23; `ruff` lint and format.
+- Frontend:
+  - Vitest unit tests for the preview and formatting helpers;
+  - backend error messages are shown instead of a generic failure;
+  - a ticker is committed on Enter;
+  - a "Data notes" card lists data caveats;
+  - an unused hook was removed.
+- CI runs on every branch and pull request: ruff, pytest, `pip-audit`, Vitest, ESLint, the production build and `npm audit`.
+- Docs rewritten to match the code.
+
+### Repository packaging
 - GitHub-ready repository structure, documentation, and CI (this package) — audited the working project, verified it end-to-end (23/23 backend tests, clean frontend build + lint), and removed a superseded reference file, a stale/incorrect frontend README, five unused default Next.js icons, and a duplicate `.gitignore`
 - Fixed: `pytest` emitted a `StarletteDeprecationWarning` on every run (Starlette's `TestClient` now prefers `httpx2` over plain `httpx`, since `httpx` itself has had no release since 2024). Added `httpx2` to `requirements.txt`; verified warning-free from a clean install
 - **Found and fixed during packaging, not a code issue:** `backend/.env.example` — meant to be committed publicly — contained real Alpha Vantage/FRED keys and a personal email, left over from `.env` apparently being copied verbatim at some point. Replaced with genuine placeholders; see `SECURITY.md`

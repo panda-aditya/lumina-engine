@@ -1,239 +1,213 @@
 # Lumina Engine
 
-**A quantitative valuation engine for public equities — cohort-based growth modeling, CAPM-derived discount rates, and Monte Carlo-simulated DCF, wrapped in a real-time interactive dashboard.**
+**A free-cash-flow valuation engine for US public companies: SEC filings in, a per-share value range and the market's implied expectations out, in an interactive dashboard.**
 
 ![CI](https://github.com/panda-aditya/lumina-engine/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 ## Overview
 
-Traditional valuation shortcuts break down for two very different kinds of companies: growth-stage names whose GAAP earnings are suppressed by front-loaded customer acquisition spend, and richly-priced compounders whose current multiple already prices in years of growth a naive model can't see. Lumina Engine addresses both by building the valuation bottom-up: it pulls a company's own historical financials from SEC EDGAR, projects revenue with a cohort-decay engine anchored to that company's *own* growth history (not a generic industry constant), discounts the result at a CAPM-derived cost of capital, and runs 5,000 Monte Carlo trials to produce a distribution rather than one confident-looking number.
+Lumina Engine values a company from its own filings. It reads the company's annual history from SEC EDGAR (revenue, operating cash flow, capex, stock-based compensation, the balance sheet and the diluted share count), builds a free-cash-flow DCF from it, discounts at a CAPM-based WACC, and bridges enterprise value to equity value per share. Every default is company-specific: growth comes from the company's recent revenue history, the margin from its actual free-cash-flow margin.
 
-Where the model and the market disagree, it doesn't stop at an "overvalued/undervalued" verdict — it solves backward to show the perpetual growth rate the market's current price actually implies, so the disagreement itself becomes something you can reason about rather than just trust or dismiss.
+One number is never the whole answer, so the engine also:
+- runs 5,000 Monte Carlo scenarios over growth, margin, beta and terminal growth, each varied by the company's own historical volatility, to give a P10–P90 range;
+- solves backward from the share price for the **near-term growth** and the **FCF margin** the market is pricing in, and shows each next to the company's actual figure, so a disagreement with the market becomes something you can reason about.
 
-Built as a full-stack quantitative finance portfolio project: a working, end-to-end demonstration of corporate valuation, cohort/retention modeling, and applied Monte Carlo simulation, from raw regulatory filings to an interactive product.
+The [roadmap](docs/audit-and-sentiment-roadmap.md) extends the model with market sentiment (regime, positioning, filing and news tone) and a backtested evaluation harness.
 
-## Key Features
+## Key features
 
-- **Ticker in, valuation out** — automatic ticker → CIK resolution via SEC's own mapping file; no manual lookups
-- **Three independent live data sources** — SEC EDGAR (financials), Alpha Vantage (price, shares, beta), FRED (10-Year Treasury risk-free rate). Each falls back to clearly labeled demo data on failure, and a **consistency guard** ensures a real source is never silently blended with a mismatched demo source
-- **CAPM-derived WACC** — the discount rate is computed live from the risk-free rate and the company's own beta, not a hardcoded assumption
-- **Historically-anchored growth engine** — revenue is projected from each company's own SEC-reported growth history, so a hyper-growth SaaS name and a mega-cap compounder get genuinely different, defensible trajectories instead of one generic assumption
-- **Adaptive projection horizon** — extends the explicit forecast window from 5 to 10 years for companies with a genuine high-growth history, instead of compressing a long runway into a too-short window
-- **Triangulated terminal value** — Gordon growth and exit-multiple methods computed independently and shown side by side, plus the company's own current trading multiple as a third reference point
-- **Reverse DCF ("expectations investing")** — solves backward from the live market price for the perpetual growth rate it implies
-- **Real-time Monte Carlo** — 5,000 trials, fully vectorized, ~18ms per recalculation, so dashboard sliders feel instant
-- **Interactive dashboard** — debounced live sliders with an optimistic client-side preview, a step-by-step calculation breakdown, a revenue trajectory chart, and a WACC/terminal-growth sensitivity heatmap
-- **23 automated regression tests**, CI-enforced on every push — several written specifically to pin down real bugs found during development (see [Design Decisions](#design-decisions))
+- **Ticker in, valuation out.** Ticker → CIK resolution via SEC's own mapping file.
+- **Filings parsed correctly.** XBRL facts are keyed by the period they describe, restatements win, tag fallbacks are chosen per year, and a missing value stays missing instead of becoming zero. Golden-file tests check the parser against the 10-K figures of Apple, Microsoft, Datadog, Walmart and NVIDIA.
+- **Real free cash flow.** Operating cash flow − capex − stock-based compensation (SBC can be toggled), with the current margin revenue-weighted over three years.
+- **Full equity bridge.** Enterprise value + cash and marketable securities − debt − minority interest, ÷ diluted shares from the latest 10-K/10-Q, with a cross-check for stock splits.
+- **Company-specific discount rate.** Live 10-year Treasury yield, the company's beta and its actual market-value debt weight.
+- **Reverse DCF.** Market-implied near-term growth and target FCF margin, compared like for like with the company's own numbers.
+- **One vectorized DCF.** The base case, 5,000 Monte Carlo scenarios, the sensitivity grid and the reverse-DCF solvers all run through the same function. A warm request takes about 5 ms.
+- **Honest about its data.** Each source falls back to clearly flagged demo data, never mixed with live data; a **Data notes** card lists anything unusual found in the filings.
+- **Interactive dashboard.** Sliders start at the company's own defaults; moves show an instant estimate from the backend's sensitivities, confirmed ~300 ms later.
+- **Tested.** 96 backend tests (golden files, a reference-loop DCF, regression tests for every audit finding) and 9 frontend unit tests, enforced in CI with linting and dependency audits.
 
 ## Demo
 
-Screenshots go in `docs/screenshots/` — see [docs/screenshots/README.md](docs/screenshots/README.md) for what to capture, then reference them here, e.g.:
-
-```markdown
-![Dashboard overview](docs/screenshots/dashboard-overview.png)
-![Fan chart and Market Expectations panel](docs/screenshots/fan-chart.png)
-```
+Screenshots go in `docs/screenshots/`; see [docs/screenshots/README.md](docs/screenshots/README.md) for what to capture.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    UI["Dashboard: sliders + ticker input"] -- "debounced POST, 300ms" --> API["FastAPI: /api/valuation/{ticker}"]
-    UI --> Preview["Optimistic client-side preview"]
-    API --> Cache["In-memory cache"]
-    API --> SEC["SEC EDGAR: XBRL facts + CIK map"]
-    API --> AV["Alpha Vantage: GLOBAL_QUOTE + OVERVIEW"]
-    API --> FRED["FRED: DGS10 risk-free rate"]
-    SEC --> Guard["Consistency guard: live vs demo"]
-    AV --> Guard
-    FRED --> Guard
-    Guard --> Engine["Cohort decay -> revenue projection -> DCF"]
-    Engine --> MC["Monte Carlo: 5,000 vectorized trials"]
-    MC --> API
-    API -- "JSON response" --> UI
+    UI["Dashboard: ticker + sliders"] -- "POST, debounced 300 ms" --> API["FastAPI: /api/valuation/{ticker}"]
+    UI --> Preview["Instant preview from the response's sensitivities"]
+    API --> Caches["Per-source TTL caches"]
+    Caches --> SEC["SEC EDGAR: companyfacts + CIK map"]
+    Caches --> AV["Alpha Vantage: GLOBAL_QUOTE + OVERVIEW"]
+    Caches --> FRED["FRED: DGS10"]
+    SEC --> Parser["sec_parser"]
+    Parser --> Service["valuation_service"]
+    AV --> Service
+    FRED --> Service
+    Service --> Engine["Vectorized annual FCF DCF"]
+    Engine --> MC["Monte Carlo"]
+    Engine --> Reverse["Reverse DCF + sensitivities"]
+    Service -- "JSON response" --> UI
 ```
 
-Full data-flow and math-pipeline detail: [docs/architecture.md](docs/architecture.md).
+Data flow, the math step by step, and module responsibilities: [docs/architecture.md](docs/architecture.md).
 
-## Tech Stack
+## Tech stack
 
 | Category | Choices |
 |---|---|
-| Backend | Python 3.11+, FastAPI, Pydantic, NumPy, Pandas, Uvicorn, python-dotenv |
-| Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS, Recharts, Framer Motion, SWR |
-| External APIs | SEC EDGAR (XBRL company facts, ticker–CIK map), Alpha Vantage (`GLOBAL_QUOTE`, `OVERVIEW`), FRED (`DGS10`) |
-| Testing / CI | Pytest, ESLint, GitHub Actions |
+| Backend | Python 3.11+, FastAPI, Pydantic v2, NumPy, Uvicorn, requests, python-dotenv |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, SWR, Framer Motion |
+| External APIs | SEC EDGAR (`companyfacts`, ticker→CIK map), Alpha Vantage (`GLOBAL_QUOTE`, `OVERVIEW`), FRED (`DGS10`) |
+| Quality | pytest, ruff, pip-audit, Vitest, ESLint, npm audit, GitHub Actions |
 
-## Project Structure
+## Project structure
 
 ```
 lumina-engine/
 ├── backend/
-│   ├── api_clients.py       # SEC EDGAR, Alpha Vantage, FRED, ticker→CIK clients
-│   ├── financial_models.py  # CAPM / WACC
-│   ├── valuation_engine.py  # Cohort decay, revenue projection, DCF
-│   ├── monte_carlo.py       # Vectorized 5,000-trial simulator
-│   ├── main.py               # FastAPI app, endpoints, response assembly
-│   ├── test_valuation.py    # Pytest suite (23 tests)
-│   ├── requirements.txt
-│   └── .env.example
+│   ├── main.py                 # FastAPI app: config, caching, parallel data loading, endpoints
+│   ├── schemas.py              # Pydantic request/response models
+│   ├── valuation_service.py    # Pure orchestration: data + assumptions -> response
+│   ├── valuation_engine.py     # Anchors, FCF, vectorized DCF, reverse DCF, sensitivities
+│   ├── monte_carlo.py          # Scenario sampling over the same DCF
+│   ├── financial_models.py     # CAPM, cost of debt, WACC
+│   ├── sec_parser.py           # companyfacts JSON -> FinancialHistory
+│   ├── api_clients.py          # SEC, Alpha Vantage, FRED, ticker->CIK clients + demo fallbacks
+│   ├── cache.py                # Bounded TTL cache with single-flight loading
+│   ├── http_utils.py           # API-key redaction for errors and logs
+│   ├── scripts/                # record_sec_fixtures.py (golden-file fixtures)
+│   ├── tests/                  # pytest suite + recorded SEC fixtures
+│   ├── requirements.txt        # runtime
+│   └── requirements-dev.txt    # + test, lint and audit tools
 ├── frontend/
-│   ├── app/                  # Next.js App Router pages, layout, theme bootstrap
-│   ├── components/           # Dashboard, ControlPanel, FanChart, MetricsGrid,
-│   │                          # CalculationStepper, RevenueTrajectoryChart,
-│   │                          # SensitivityHeatmap, MarketExpectations, Hero, Theme*
-│   ├── lib/                   # API client, optimistic preview math
+│   ├── app/                    # Next.js App Router page, layout, theme bootstrap
+│   ├── components/             # Dashboard, ControlPanel, Hero, MetricsGrid, FanChart, ...
+│   ├── lib/                    # API client, instant preview, number formatting (+ tests)
 │   ├── hooks/                  # useDebouncedValue, useAnimatedNumber
-│   ├── types.ts                # Mirrors backend Pydantic models
-│   └── package.json
-├── docs/                       # Architecture, setup, usage, API, troubleshooting
-├── .github/workflows/ci.yml    # Backend tests + frontend build/lint on every push
-├── LICENSE
-└── README.md
+│   └── types.ts                # Mirrors backend/schemas.py
+├── docs/                       # Architecture, setup, usage, API, troubleshooting, roadmap
+└── .github/workflows/ci.yml    # Lint, tests, build and dependency audits
 ```
-
-Backend is intentionally flat (no `src/` nesting) — it's a small, single-package service where the modules import each other directly.
 
 ## Installation
 
-### Prerequisites
-- Python 3.11+
-- Node.js 20+
-- (Optional, for live data) free API keys: [Alpha Vantage](https://www.alphavantage.co/support/#api-key), [FRED](https://fred.stlouisfed.org/docs/api/api_key.html) — SEC EDGAR needs no key
+**Prerequisites:** Python 3.11+, Node.js 22+ (20.19+ also works). Optional free API keys for live market data: [Alpha Vantage](https://www.alphavantage.co/support/#api-key), [FRED](https://fred.stlouisfed.org/docs/api/api_key.html). SEC EDGAR needs no key.
 
-### Clone
 ```bash
 git clone https://github.com/panda-aditya/lumina-engine.git
 cd lumina-engine
 ```
 
-### Backend
+Backend:
 ```bash
 cd backend
 python -m venv venv
-# Windows:
-.\venv\Scripts\Activate.ps1
-# macOS/Linux:
-source venv/bin/activate
-
-pip install -r requirements.txt
-cp .env.example .env   # then fill in your keys — see Configuration below
+source venv/bin/activate        # Windows: .\venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+cp .env.example .env            # then fill in your keys
 ```
 
-### Frontend
+Frontend:
 ```bash
 cd frontend
 npm install
 ```
 
-Full walkthrough with troubleshooting: [docs/setup.md](docs/setup.md).
+Step-by-step walkthrough: [docs/setup.md](docs/setup.md).
 
 ## Configuration
 
-API keys live **server-side only**, in `backend/.env` (gitignored) — the frontend never sees or stores them.
+API keys live **server-side only**, in `backend/.env` (gitignored). The frontend never sees them, and the API doesn't accept them in requests.
 
 | Variable | Required? | Notes |
 |---|---|---|
-| `ALPHA_VANTAGE_API_KEY` | No — falls back to demo data | Free tier: 25 calls/day, daily-close prices (not real-time intraday) |
-| `FRED_API_KEY` | No — falls back to demo data | Free, no meaningful rate limit in normal use |
-| `SEC_USER_AGENT` | Recommended | SEC EDGAR requests a real contact string, e.g. `Lumina-Engine you@example.com` |
+| `ALPHA_VANTAGE_API_KEY` | No, falls back to demo data | Free tier: 25 calls/day, daily-close prices |
+| `FRED_API_KEY` | No, falls back to a 4.2% placeholder | Free |
+| `SEC_USER_AGENT` | Recommended | SEC asks for a real contact string, e.g. `Lumina-Engine you@example.com` |
+| `FRONTEND_ORIGINS` | No | Comma-separated CORS allowlist; default `http://localhost:3000` |
 
-`GET /api/config` reports whether keys are configured (booleans only, never the values) — this is what the dashboard's "Backend data sources" indicator reads.
+`GET /api/config` reports whether keys are configured (booleans only).
 
-## Running the Project
+## Running
 
-**Backend** (from `backend/`, venv active):
+Backend (from `backend/`, venv active):
 ```bash
 uvicorn main:app --reload --port 8000
 ```
-Health check: http://localhost:8000/api/health · Interactive docs: http://localhost:8000/docs
+Health check: http://localhost:8000/api/health · API docs: http://localhost:8000/docs
 
-**Frontend** (from `frontend/`, backend already running):
+Frontend (from `frontend/`):
 ```bash
 npm run dev
 ```
 Dashboard: http://localhost:3000
 
-**Tests:**
-```bash
-cd backend
-pytest test_valuation.py -v
-```
-
-**Production build:**
-```bash
-cd frontend
-npm run build
-npm run lint
-```
-
 ## Usage
 
-1. Enter a ticker (e.g. `DDOG`, `MSFT`, `AAPL`).
-2. Check the data-source badge — live vs. demo, and *why* if demo (no key, rate limit, stale response, etc.).
-3. Drag the FCF margin, gross churn, and terminal growth sliders — an instant client-side estimate appears, confirmed by a real backend recalculation ~300ms later.
-4. Read the **Market Expectations** panel first — it shows the growth rate the market's current price already implies, next to the company's real historical growth, which is more actionable than a single over/undervalued percentage.
-5. Use the calculation stepper, revenue trajectory chart, and sensitivity heatmap to see how the headline number was built and how sensitive it is to assumptions.
+1. Enter a ticker (e.g. `DDOG`, `MSFT`, `WMT`) and press Enter.
+2. Check the data-source badge: live or demo, and why if demo.
+3. Read **What the Market Is Pricing In**: the growth and margin today's price implies, next to the company's own.
+4. Move the sliders (near-term growth, target FCF margin, terminal growth, SBC treatment). Each starts at the company's own default; **Reset** returns to it.
+5. Use the valuation pipeline, revenue trajectory, Monte Carlo range and sensitivity heatmap to see how the number was built and how fragile it is.
 
 Full guide: [docs/usage.md](docs/usage.md).
 
-## API Documentation
-
-Full request/response examples: [docs/api.md](docs/api.md). Live interactive docs at `/docs` once the server is running — treat that as the source of truth for the exact current schema.
+## API
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | Liveness check |
-| GET | `/api/config` | Reports whether server-side API keys are configured (booleans only) |
-| POST | `/api/valuation/{ticker}` | Runs the full valuation pipeline for a ticker |
+| GET | `/api/config` | Whether server-side keys are configured |
+| POST | `/api/valuation/{ticker}` | Runs the valuation |
+
+Request and response reference: [docs/api.md](docs/api.md).
 
 ## Testing
 
 ```bash
 cd backend
-pytest test_valuation.py -v
+pytest
+ruff check . && ruff format --check .
+```
+```bash
+cd frontend
+npm test
+npm run lint
 ```
 
-23 tests, covering: cohort-decay math, CAPM/WACC arithmetic and monotonicity, vectorized-vs-loop Monte Carlo agreement (bit-for-bit), the Gordon-growth/exit-multiple cross-check, the cross-source data-consistency guard, granular demo-mode diagnostics, historical-CAGR growth differentiation across companies, the FCF-margin floor logic, the adaptive projection horizon, and a round-trip check on the reverse-DCF solver.
+The backend tests need no network or keys: SEC data comes from recorded `companyfacts` fixtures. They cover:
+- parser golden values against 10-K figures;
+- the DCF against a plain reference loop;
+- the equity bridge, solvers, sensitivities and Monte Carlo calibration;
+- key redaction, the cache, and the full HTTP path for five companies.
 
-**Known gap:** no automated frontend test suite yet — CI currently enforces build + lint only. See [Future Improvements](#future-improvements).
+## Design decisions
 
-## Results / Performance
-
-- Monte Carlo: 5,000 vectorized trials in ~18ms per recalculation — real-time slider interactivity
-- 23/23 backend tests passing; clean production build and ESLint pass
-- Verified via live integration testing (both servers running together) for CORS, response shape, and end-to-end data flow
-
-## Design Decisions
-
-- **Historical-CAGR-anchored growth, not a generic constant.** Early iterations applied one SaaS-shaped growth assumption to every company — it worked for growth-stage SaaS names but badly mispriced mega-caps (unrealistic implied growth) and, once made conservative enough for mega-caps, undervalued genuine hyper-growth names. The fix: derive each company's trajectory from its own SEC-reported revenue history.
-- **Margin as a floor, not a fixed target.** The FCF-margin assumption never forces an already-profitable company's margin *down* toward a generic target — it only ramps *up* from the company's real current margin, unless a slider is deliberately dragged below it.
-- **Cross-source consistency guard.** If one data source succeeds live and another falls back to demo, the backend forces both into a matched demo scenario rather than risk blending real and synthetic data at different scales.
-- **Two terminal-value methods, not one.** Gordon growth is elegant but highly sensitive to the WACC/growth spread; an independent exit-multiple cross-check, plus the company's real trading multiple, makes that sensitivity visible instead of hidden behind one confident number.
-- **Reverse DCF over a single verdict.** A 5-year-explicit DCF structurally implies a modest terminal multiple that will always look conservative against a richly-priced growth stock. Rather than force the model to match the market, it solves backward for the market's implied growth assumption and presents that as the decision-relevant output.
-- **Vectorized Monte Carlo.** A naive per-trial loop was too slow for real-time sliders; the cohort summation has a closed-form (geometric-series) equivalent, verified bit-for-bit against the loop-based version, letting all 5,000 trials run as NumPy array operations (~18ms).
+- **Free cash flow, not an operating-margin proxy.** Valuation needs the cash a business generates after reinvestment, so the model uses CFO − capex − SBC from the cash-flow statement. Companies that don't report it get an after-tax operating-income proxy, flagged in the response.
+- **Stock-based compensation is a cost by default.** The model divides by today's share count, so leaving SBC out would count the dilution nowhere. It's a toggle, because analysts disagree.
+- **Defaults hold today's economics.** Default growth is recent (recency-weighted) growth fading to terminal growth; the default margin is today's margin. The model doesn't assume a company will become more profitable; the reverse DCF shows how much improvement the price assumes instead.
+- **Real filings are never mixed with demo data.** If only one of financials and market data is live, both switch to the demo company.
+- **Reverse DCF compares like with like.** It solves for near-term growth and target margin, the same quantities as the sliders and the company's history, rather than a perpetual growth rate that would look low for every growth company.
+- **One DCF implementation.** A single vectorized function serves the base case, Monte Carlo, the grid and the solvers, so they can't drift apart, and a request is fast enough for live sliders.
 
 ## Limitations
 
-- SaaS-specific KPIs (NRR, gross churn, CAC) aren't available from any free structured API — they're calibrated inputs, not live-fetched, for any ticker.
-- Built for standard operating companies with a straightforward revenue/margin structure; not designed for banks, REITs, or insurers, which need book-value/FFO/embedded-value frameworks this tool doesn't implement.
-- Doesn't model share buybacks — a real gap for heavy-buyback companies, where a pure revenue-driven DCF will structurally understate shareholder value creation.
-- Alpha Vantage's free tier returns the latest daily close, not real-time intraday data — the dashboard surfaces the as-of date explicitly rather than implying real-time pricing.
-- Free-tier rate limits (25 calls/day on Alpha Vantage) can trigger demo mode mid-session; the app reports the specific reason rather than a generic flag.
-- The reverse-DCF/adaptive-horizon approach narrows but doesn't necessarily eliminate the valuation gap for extreme-multiple growth stocks — that residual gap is left visible and interpretable rather than forced to zero.
+- Built for operating companies; not designed for banks, insurers or REITs.
+- No explicit buyback or dilution forecast: today's diluted share count is held flat.
+- Operating leases aren't in the equity bridge yet (finance leases are, where tagged with debt), and the exit-multiple cross-check uses a generic 6× EV/Revenue.
+- Alpha Vantage's free tier gives the latest daily close, not intraday prices, and allows 25 calls a day.
+- Nothing yet measures whether the forecasts are accurate. That is Phase 2 of the [roadmap](docs/audit-and-sentiment-roadmap.md).
 
-## Future Improvements
+## Roadmap
 
-- **Local NLP extraction** of NRR/churn from unstructured 10-K MD&A text (hardware-accelerated, run locally), replacing manual KPI entry.
-- **Cross-sectional peer analysis** — regress a company's metrics against a live basket of public comps (e.g. EV/NTM Revenue vs. Rule of 40) rather than one fixed exit multiple.
-- **Institutional-grade data feeds** — upgrade from Alpha Vantage's free daily-close data to real intraday/tick data.
-- **Backtesting and Bayesian recalibration** — check whether the model's P10–P90 band actually contains realized outcomes at the expected rate, and recalibrate if not.
-- Automated frontend test coverage (component/integration tests).
+[docs/audit-and-sentiment-roadmap.md](docs/audit-and-sentiment-roadmap.md): a point-in-time data platform, an evaluation harness, sentiment signals as inputs to the discount rate, the growth prior and the uncertainty, and a separately backtested return-prediction layer.
 
 ## Contributing
 
-Started as a solo project, but issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
@@ -241,6 +215,4 @@ Started as a solo project, but issues and pull requests are welcome — see [CON
 
 ## Author
 
-**Aditya Panda**
-[LinkedIn](#) · [Portfolio](#) · [Email](#)
-*(replace these placeholder links with your real profiles before publishing)*
+**Aditya Panda** · [GitHub](https://github.com/panda-aditya)

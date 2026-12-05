@@ -1,6 +1,6 @@
 # API Reference
 
-The FastAPI backend self-documents at `/docs` (Swagger) and `/redoc` once running — that's always the live source of truth. The schemas below were read directly from `main.py`'s Pydantic models, so they should match, but if this file and a running server ever disagree, trust the server.
+The FastAPI backend documents itself at `/docs` (Swagger) and `/redoc` once it's running, and that is the source of truth. The schemas below come from `backend/schemas.py`. If this page and a running server ever disagree, trust the server.
 
 Base URL (local dev): `http://localhost:8000`
 
@@ -8,9 +8,8 @@ Base URL (local dev): `http://localhost:8000`
 
 ## `GET /api/health`
 
-Basic liveness check.
+Liveness check.
 
-**Response**
 ```json
 { "status": "ok" }
 ```
@@ -19,118 +18,156 @@ Basic liveness check.
 
 ## `GET /api/config`
 
-Reports whether server-side API keys are configured. Never returns the key values — this is what the dashboard's data-source indicator reads.
+Whether server-side API keys are configured. Booleans only; key values are never returned.
 
-**Response**
 ```json
-{
-  "alpha_vantage_configured": true,
-  "fred_configured": false
-}
+{ "alpha_vantage_configured": true, "fred_configured": false }
 ```
 
 ---
 
 ## `POST /api/valuation/{ticker}`
 
-Computes (or recomputes) the full valuation pipeline for a ticker. Called on initial dashboard load and again on every `ControlPanel` slider adjustment. External data is cached; only the vectorized valuation math re-runs on each call.
+Runs the valuation for a ticker. The dashboard calls it on load and again after every (debounced) assumption change. External data is cached per source, so repeat calls only re-run the model (a few milliseconds).
 
-**Path parameter:** `ticker` (string, case-insensitive — normalized to uppercase)
+**Path parameter:** `ticker`: 1–10 letters, digits, `.` or `-`; case-insensitive.
 
-**Request body** (`ValuationRequest` — all fields optional, defaults shown):
+### Request body
+
+Every field is optional. Leave an assumption `null` to use the company-specific default derived from its own filings; the response reports the value used and where it came from.
+
 ```json
 {
   "cik": null,
-  "alpha_vantage_key": null,
-  "fred_api_key": null,
-  "sec_user_agent": null,
-  "target_fcf_margin": 0.25,
-  "gross_churn_annual": 0.07,
-  "terminal_growth": 0.03,
-  "expansion_revenue_annual": 0.17,
-  "new_logo_growth_rate_annual": 0.18,
-  "cac": 14000,
-  "arpu_annual": 38000,
-  "gross_margin": 0.80,
-  "n_trials": 5000,
-  "projection_months": 60
+  "near_term_growth": null,
+  "target_fcf_margin": null,
+  "terminal_growth": 0.025,
+  "projection_years": null,
+  "treat_sbc_as_expense": true,
+  "n_trials": 5000
 }
 ```
-- `cik` — SEC 10-digit CIK. Leave unset; the backend auto-resolves it from the ticker. Pass it only to override auto-resolution.
-- `alpha_vantage_key` / `fred_api_key` / `sec_user_agent` — per-request overrides. Leave unset in normal use; the backend falls back to its own `.env` configuration.
-- The remaining fields map directly to dashboard controls (three are exposed as sliders: `target_fcf_margin`, `gross_churn_annual`, `terminal_growth`); the rest have sane defaults and are validated (e.g. `n_trials` must be 100–20,000).
 
-**Response body** (`ValuationResponse`, abridged — see full field list below):
+| Field | Range | Default | Meaning |
+|---|---|---|---|
+| `cik` | digits, ≤ 10 | resolved from the ticker | Override only if auto-resolution picks the wrong entity. |
+| `near_term_growth` | −0.5 – 1.5 | recency-weighted YoY revenue growth | Year-1 growth; fades linearly to `terminal_growth` by the last explicit year. |
+| `target_fcf_margin` | −0.5 – 0.8 | current FCF margin (last 3 FYs, revenue-weighted); a generic 15% if not FCF-positive | FCF margin reached in the last explicit year, moving linearly from today's. |
+| `terminal_growth` | −0.01 – 0.05 | 0.025 | Perpetual growth after the explicit window. Must be at least 1 point below WACC. |
+| `projection_years` | 3 – 15 | 10 if growth ≥ 30%, 7 if ≥ 15%, else 5 | Explicit forecast length. |
+| `treat_sbc_as_expense` | bool | `true` | Deduct stock-based compensation from free cash flow. |
+| `n_trials` | 100 – 20,000 | 5000 | Monte Carlo trials. |
+
+API keys can't be passed in the request. They're read only from the backend's environment, so one caller can't poison the shared cache with a bad key. Unknown fields are ignored.
+
+### Response body
+
+Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 1.10 beta (abridged where marked).
+
 ```json
 {
   "ticker": "DDOG",
-  "company_current_price": 118.50,
-  "price_as_of_date": "2026-07-10",
+  "company_name": "Datadog, Inc.",
+  "company_current_price": 140.0,
+  "price_as_of_date": "2026-12-04",
   "demo_mode": {
-    "financials": false,
-    "market_data": true,
-    "risk_free_rate": false,
-    "market_data_reason": "rate_limited",
-    "financials_reason": null
+    "financials": false, "market_data": false, "risk_free_rate": false,
+    "market_data_reason": null, "financials_reason": null
+  },
+  "assumptions": {
+    "near_term_growth": 0.3041, "near_term_growth_source": "company_history",
+    "target_fcf_margin": 0.05875, "target_fcf_margin_source": "current",
+    "terminal_growth": 0.025,
+    "projection_years": 10, "projection_years_source": "adaptive",
+    "treat_sbc_as_expense": true, "n_trials": 5000
+  },
+  "company_defaults": {
+    "near_term_growth": 0.3041, "target_fcf_margin": 0.05875,
+    "target_fcf_margin_source": "current", "projection_years": 10
   },
   "wacc": {
-    "wacc": 0.094,
-    "cost_of_equity": 0.098,
-    "cost_of_debt_after_tax": 0.031,
-    "risk_free_rate": 0.042,
-    "beta": 1.15,
-    "equity_risk_premium": 0.055
+    "wacc": 0.1014, "cost_of_equity": 0.1025,
+    "cost_of_debt_pre_tax": 0.057, "cost_of_debt_after_tax": 0.04503,
+    "risk_free_rate": 0.042, "beta": 1.1, "reported_beta": 1.1,
+    "equity_risk_premium": 0.055, "debt_weight": 0.01844, "equity_weight": 0.9816
   },
   "metrics": {
-    "net_revenue_retention": 1.10,
-    "gross_logo_churn_annual": 0.07,
-    "cac_payback_months": 14.2,
-    "rule_of_40": 52.3
+    "recent_revenue_growth": 0.2768, "historical_revenue_cagr": 0.4153,
+    "growth_anchor": 0.3041, "growth_volatility": 0.2,
+    "current_fcf_margin": 0.05875, "fcf_basis": "cfo_capex_sbc", "rule_of_40": 33.55
   },
-  "base_case_value_per_share": 173.31,
+  "base_case_value_per_share": 33.03,
+  "implied_margin_of_safety": -0.7641,
   "fan_chart": [
-    { "percentile": "p10", "value_per_share": 121.40 },
-    { "percentile": "p50", "value_per_share": 173.31 },
-    { "percentile": "p90", "value_per_share": 248.02 }
+    { "percentile": "P10", "value_per_share": 16.04 },
+    { "percentile": "P25", "value_per_share": 21.18 },
+    { "percentile": "P50", "value_per_share": 30.97 },
+    { "percentile": "P75", "value_per_share": 46.37 },
+    { "percentile": "P90", "value_per_share": 69.52 }
   ],
-  "implied_margin_of_safety": 0.462,
+  "monte_carlo": {
+    "n_trials": 5000, "n_valid": 5000,
+    "growth_sd": 0.2, "margin_sd": 0.03498, "beta_sd": 0.15, "terminal_growth_sd": 0.005
+  },
   "pipeline": {
-    "starting_mrr": 223666667,
-    "final_year_arr": 486000000,
-    "pv_fcf": 512000000,
-    "pv_terminal": 1840000000,
-    "projection_years": 5
+    "base_revenue": 3427158000, "base_fiscal_year": 2025,
+    "final_year_revenue": 15269467012, "starting_fcf_margin": 0.05875,
+    "final_year_fcf": 897031560, "projection_years": 10,
+    "pv_fcf": 3560625619, "terminal_value": 12028489556, "pv_terminal": 4577230478,
+    "terminal_value_share": 0.5625, "enterprise_value": 8137856096,
+    "cash_and_investments": 5233587000, "total_debt": 986595000, "minority_interest": 0.0,
+    "balance_sheet_as_of": "2026-09-30", "equity_value": 12384848096,
+    "diluted_shares": 375014000, "shares_source": "sec_diluted", "shares_as_of": "2026-09-30"
   },
   "cross_check": {
-    "gordon_growth_value_per_share": 173.31,
-    "exit_multiple_value_per_share": 210.55,
-    "exit_multiple_assumed": 6.0,
-    "current_market_ev_revenue_multiple": 25.6,
-    "implied_terminal_growth": 0.093
+    "gordon_growth_value_per_share": 33.03,
+    "exit_multiple_value_per_share": 113.8, "exit_multiple_assumed": 6.0,
+    "current_market_enterprise_value": 48254968000,
+    "current_market_ev_revenue_multiple": 14.08
   },
+  "market_expectations": { "implied_near_term_growth": 0.8398, "implied_target_margin": 0.4134 },
   "historical_financials": {
-    "fiscal_years": [2022, 2023, 2024, 2025],
-    "revenue": [1029000000, 1400000000, 1900000000, 2684000000],
-    "historical_revenue_cagr": 0.348
+    "fiscal_years": [2024, 2025], "period_ends": ["2024-12-31", "2025-12-31"],
+    "revenue": [2684275000, 3427158000], "operating_income": [54284000, -44373000],
+    "free_cash_flow": [204767000, 164046000], "fcf_margin": [0.07628, 0.04787],
+    "historical_revenue_cagr": 0.4153
   },
   "trajectory": [
-    { "year_label": "2025", "revenue": 2684000000, "is_projected": false },
-    { "year_label": "2026E", "revenue": 3450000000, "is_projected": true }
+    { "year_label": "2020", "revenue": 603466000, "free_cash_flow": 8834000, "is_projected": false },
+    "…",
+    { "year_label": "2035E", "revenue": 15269467012, "free_cash_flow": 897031560, "is_projected": true }
   ],
   "sensitivity_grid": [
-    { "wacc": 0.08, "terminal_growth": 0.02, "value_per_share": 195.10 },
-    { "wacc": 0.094, "terminal_growth": 0.03, "value_per_share": 173.31 }
-  ]
+    { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 37.58 },
+    "… up to 25 cells"
+  ],
+  "sensitivities": { "near_term_growth": 79.6, "target_fcf_margin": 301.6, "terminal_growth": 243.4 },
+  "data_warnings": []
 }
 ```
-*(Values above are illustrative — the field names, types, and nesting are exact; the numbers will differ per ticker and live/demo mode.)*
 
-**Response field notes:**
-- `demo_mode.market_data_reason` — one of `no_api_key`, `rate_limited`, `invalid_response`, `request_failed`, or `null` if live.
-- `demo_mode.financials_reason` — one of `fetch_failed`, `no_usable_facts`, or `null` if live.
-- `pipeline.projection_years` — the *actual* explicit horizon used; not always 5 (see the adaptive-horizon logic in `valuation_engine.py`).
-- `cross_check.implied_terminal_growth` — `null` if no solution exists in the reverse-DCF search band (e.g. the price implies a growth rate at or above WACC, where Gordon growth diverges).
+### Field notes
 
-**Error response:** `404` if `ticker` can't be resolved to a CIK and no manual `cik` override was supplied.
+- **`assumptions` vs. `company_defaults`.** `assumptions` holds what this response was computed with. `company_defaults` holds what each assumption defaults to for this company. Sources: `user`, `company_history`, `current`, `generic_default`, `adaptive`.
+- **`implied_margin_of_safety`** = (`base_case_value_per_share` − price) / price. It is measured from the headline value, not from the Monte Carlo median.
+- **`fan_chart`** percentiles are `"P10"` … `"P90"` (upper-case). `monte_carlo` reports the spread of each randomized input.
+- **`pipeline`** is the whole calculation: revenue → FCF → PV of the forecast + PV of the terminal value = enterprise value → + cash and marketable securities − debt − minority interest = equity value → ÷ diluted shares. `shares_source` is `sec_diluted` (latest 10-K/10-Q diluted weighted average), `sec_cover_page` (after a likely split) or `market_data` (when the market's count differs from the filing by more than a split-sized factor).
+- **`cross_check.current_market_enterprise_value`** = market cap + debt + minority interest − cash and investments.
+- **`market_expectations`** is the reverse DCF. `implied_near_term_growth` is the year-1 growth (fading like the base case) at which value equals the price, holding the margin at its applied value. `implied_target_margin` is the margin at which value equals the price, holding growth. Each is `null` when no value in range reproduces the price.
+- **`historical_financials.free_cash_flow`**: operating cash flow − capex − SBC (or without SBC, per the request); after-tax operating income when cash flows aren't reported; `null` when neither is. `metrics.fcf_basis` names the method used for the latest year.
+- **`sensitivity_grid`**: WACC ± 2 points × terminal growth ± 1 point. Cells where WACC is less than 1 point above terminal growth are omitted.
+- **`sensitivities`**: d(value per share)/d(assumption), per 1.0 of the assumption (divide by 100 for one percentage point). The dashboard uses them for its instant slider preview.
+- **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, or a generic margin default.
 
-**CORS:** restricted to an explicit `ALLOWED_ORIGINS` allowlist (`http://localhost:3000` by default) — extend this deliberately in `main.py` before deploying the frontend elsewhere.
+### Errors
+
+| Status | When | `detail` |
+|---|---|---|
+| 404 | The ticker isn't in SEC's ticker map | `"Unknown ticker 'XYZ'. Check the symbol, or pass its SEC CIK in the request as 'cik'."` |
+| 422 | Invalid ticker format or request field (FastAPI validation: `detail` is a list) | e.g. `[{"loc": ["body", "terminal_growth"], "msg": "…"}]` |
+| 422 | Data can't support a valuation: no revenue, no price, no share count, or terminal growth within 1 point of WACC | a sentence explaining which |
+| 502 | Unexpected failure while loading data (vendor failures normally fall back to demo data instead) | `"Failed to fetch external data. Try again shortly."` Details are logged server-side with API keys redacted. |
+
+### Demo data
+
+Each source falls back to clearly flagged demo data when it fails. `demo_mode` says which, and why: `no_api_key`, `rate_limited`, `invalid_response` or `request_failed` for market data; `fetch_failed` or `no_usable_facts` for SEC financials. If only one of financials and market data is demo, both switch to the same fictional company ("Demo SaaS Co."), so real filings are never divided by a fictional share count or compared with a fictional price. The reason that triggered the switch is reported on both flags.

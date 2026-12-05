@@ -18,8 +18,8 @@ then retry activation. If packages still aren't found after activating, `pip ins
 **Port 8000 already in use**
 A previous server instance is still running somewhere. Find and stop it, or use a different port: `uvicorn main:app --reload --port 8001`.
 
-**A ticker returns 404**
-Either SEC's live ticker→CIK mapping call failed and the ticker isn't in the built-in fallback list, or the ticker genuinely doesn't exist. Try a well-known ticker first to confirm the mechanism itself works, then pass `cik` manually as an override if you know it (look it up at SEC's [CIK lookup tool](https://www.sec.gov/search-filings/cik-lookup)).
+**A ticker returns 404 ("Unknown ticker")**
+Either SEC's live ticker→CIK mapping call failed and the ticker isn't in the built-in fallback list, or the ticker genuinely doesn't exist. The dashboard shows the backend's message. Try a well-known ticker first to confirm the mechanism itself works, then pass `cik` manually as an override if you know it (look it up at SEC's [CIK lookup tool](https://www.sec.gov/search-filings/cik-lookup)).
 
 **Response shows demo data even though a key is set**
 Check `demo_mode.market_data_reason` / `demo_mode.financials_reason` in the response (or the dashboard's data-source indicator). Common causes:
@@ -28,7 +28,16 @@ Check `demo_mode.market_data_reason` / `demo_mode.financials_reason` in the resp
 - `request_failed` / `fetch_failed` — a network-level failure reaching the provider
 
 **A valuation number looks wildly wrong (e.g. absurdly high or low)**
-This usually means one data source silently failed while another succeeded, at a mismatched scale. The consistency guard in `main.py` is specifically designed to prevent this by forcing both sources into a matched demo scenario if either one is unavailable — if you see this, check that `demo_mode.financials` and `demo_mode.market_data` agree; they always should.
+Check, in order:
+- `demo_mode.financials` and `demo_mode.market_data` should always agree. The consistency guard (`valuation_service.reconcile_sources`) switches both to the demo company if only one is live.
+- The **Data notes** card (`data_warnings`): a likely stock split, a truncated revenue history or a missing tag all show up there.
+- `pipeline.shares_source` and `pipeline.diluted_shares` against the company's latest 10-Q.
+- `metrics.fcf_basis`: `nopat_proxy` or `unavailable` means the filer doesn't report cash flows in a form the parser reads.
+
+If a figure disagrees with the 10-K, record the filing as a fixture (`python scripts/record_sec_fixtures.py TICKER`) and add a golden test in `tests/test_sec_parser.py`.
+
+**A valuation request returns 422**
+The data can't support a valuation (no revenue, price or share count), or terminal growth is within 1 point of the company's WACC: lower terminal growth. Request-validation errors name the field.
 
 ## Frontend
 
@@ -38,7 +47,7 @@ The build needs internet access the first time to fetch Google Fonts (Inter, Rob
 **CORS error in the browser console**
 The backend wasn't restarted after a code change, or isn't running at all. Restart it (`Ctrl+C`, then `uvicorn main:app --reload --port 8000` again).
 
-**Dashboard stuck on "Loading valuation…"**
+**Dashboard stuck on "Loading TICKER…"**
 The backend isn't reachable — check its terminal for errors, and confirm it's running on port 8000, and that `frontend/.env.local`'s `NEXT_PUBLIC_API_BASE_URL` points at the right host/port.
 
 **`cd frontend` fails with "path does not exist"**

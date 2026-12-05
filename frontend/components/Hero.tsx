@@ -5,36 +5,27 @@
  * headline that is not marketing copy — it morphs into the model's
  * actual verdict once a valuation loads (company + implied value +
  * margin of safety), in the same type treatment reserved for a tagline
- * in the idle state.
+ * in the idle state. The value and margin of safety come from Dashboard,
+ * so the hero and the metric cards always show the same numbers.
  */
 
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
 import { ValuationResponse } from "@/types";
-import { PreviewResult } from "@/lib/preview";
 import { useAnimatedNumber } from "@/hooks/useAnimatedNumber";
+import { formatPrice as formatCurrency } from "@/lib/format";
 import ThemeToggle from "@/components/ThemeToggle";
 
 interface HeroProps {
   confirmed: ValuationResponse | null;
-  preview: PreviewResult | null;
+  headlineValue: number;
+  marginOfSafety: number;
   isEstimate: boolean;
 }
 
-function formatCurrency(value: number): string {
-  return `$${value.toFixed(2)}`;
-}
-
-export default function Hero({ confirmed, preview, isEstimate }: HeroProps) {
-  const headlineValue = preview?.baseCaseValuePerShare ?? confirmed?.base_case_value_per_share ?? 0;
+export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstimate }: HeroProps) {
   const animatedValue = useAnimatedNumber(headlineValue);
-
-  const marginOfSafety = confirmed
-    ? isEstimate && headlineValue
-      ? (headlineValue - confirmed.company_current_price) / confirmed.company_current_price
-      : confirmed.implied_margin_of_safety
-    : 0;
   const animatedMargin = useAnimatedNumber(marginOfSafety * 100);
 
   const anyDemoData = confirmed
@@ -51,7 +42,13 @@ export default function Hero({ confirmed, preview, isEstimate }: HeroProps) {
     no_usable_facts: "Demo data — SEC EDGAR has no usable filings for this company",
   };
   const activeReason = confirmed?.demo_mode.market_data_reason ?? confirmed?.demo_mode.financials_reason ?? null;
-  const demoMessage = activeReason ? demoReasonMessages[activeReason] ?? "Demo data active" : "Demo data active";
+  const onlyRateIsDemo =
+    confirmed && confirmed.demo_mode.risk_free_rate && !confirmed.demo_mode.financials && !confirmed.demo_mode.market_data;
+  const demoMessage = onlyRateIsDemo
+    ? `Live filings and prices · risk-free rate is a ${(confirmed.wacc.risk_free_rate * 100).toFixed(1)}% placeholder (FRED unavailable)`
+    : activeReason
+      ? demoReasonMessages[activeReason] ?? "Demo data active"
+      : "Demo data active";
 
   return (
     <div className="hero-atmosphere rounded-b-[2.5rem] px-4 pb-14 pt-5 sm:px-8 sm:pt-6">
@@ -96,7 +93,7 @@ export default function Hero({ confirmed, preview, isEstimate }: HeroProps) {
         >
           <span className={`h-1.5 w-1.5 rounded-full ${anyDemoData ? "bg-[var(--color-accent-c)]" : "bg-positive"}`} />
           {anyDemoData ? demoMessage : "Live SEC EDGAR + market data"}
-          {confirmed && " · Monte Carlo, 5,000 trials"}
+          {confirmed && ` · Monte Carlo, ${confirmed.monte_carlo.n_trials.toLocaleString()} trials`}
         </motion.div>
 
         <AnimatePresence mode="wait">
@@ -109,7 +106,8 @@ export default function Hero({ confirmed, preview, isEstimate }: HeroProps) {
               transition={{ duration: 0.35 }}
             >
               <p className="mt-5 text-sm font-medium uppercase tracking-[0.14em] text-muted">
-                {confirmed.ticker} implied intrinsic value
+                {confirmed.company_name ? `${confirmed.company_name} (${confirmed.ticker})` : confirmed.ticker} ·
+                intrinsic value per share
               </p>
               <h1 className="font-data mt-2 text-6xl font-semibold tracking-tight text-ink sm:text-7xl">
                 {isEstimate && <span className="text-muted">~</span>}
@@ -137,8 +135,8 @@ export default function Hero({ confirmed, preview, isEstimate }: HeroProps) {
                 Know what it&apos;s really worth.
               </h1>
               <p className="mx-auto mt-4 max-w-xl text-base text-muted">
-                Cohort-driven MRR trajectory, CAPM-derived WACC, and a Monte Carlo DCF —
-                for public SaaS equities that traditional multiples mis-price.
+                A free-cash-flow DCF built from a company&apos;s own SEC filings, with a market-implied
+                reverse DCF and a Monte Carlo range — for US-listed operating companies.
               </p>
             </motion.div>
           )}

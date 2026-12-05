@@ -1,0 +1,266 @@
+"""
+schemas.py
+
+Request and response models for the valuation API. The TypeScript mirrors
+live in frontend/types.ts; keep the two in sync field for field.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+# ---------------------------------------------------------------------------
+# Request
+# ---------------------------------------------------------------------------
+
+
+class ValuationRequest(BaseModel):
+    """Assumptions for a (re)valuation. Leave an assumption unset (null) to
+    use the company-specific default derived from its own filings; the
+    response reports the value actually used and where it came from."""
+
+    # Unknown fields (e.g. the API-key overrides older clients sent) are
+    # ignored: keys are read only from the backend's own environment.
+    model_config = ConfigDict(extra="ignore")
+
+    cik: str | None = Field(
+        None,
+        pattern=r"^\d{1,10}$",
+        description=(
+            "SEC CIK, digits only. Optional: by default the backend resolves it from the ticker via SEC's "
+            "own mapping file. Provide it only if auto-resolution fails or picks the wrong entity."
+        ),
+    )
+    near_term_growth: float | None = Field(
+        None,
+        ge=-0.5,
+        le=1.5,
+        description=(
+            "Year-1 revenue growth; growth fades linearly to terminal growth by the last explicit year. "
+            "Default: a recency-weighted average of the company's reported YoY growth."
+        ),
+    )
+    target_fcf_margin: float | None = Field(
+        None,
+        ge=-0.5,
+        le=0.8,
+        description=(
+            "Free cash flow margin reached in the last explicit year (the path starts at today's margin). "
+            "Default: the company's current FCF margin, or a generic 15% if it has none."
+        ),
+    )
+    terminal_growth: float = Field(0.025, ge=-0.01, le=0.05, description="Perpetual growth after the explicit window.")
+    projection_years: int | None = Field(
+        None, ge=3, le=15, description="Explicit forecast length. Default: 5, 7 or 10 years depending on growth."
+    )
+    treat_sbc_as_expense: bool = Field(
+        True, description="Deduct stock-based compensation from free cash flow (recommended)."
+    )
+    n_trials: int = Field(5000, ge=100, le=20_000, description="Monte Carlo trial count.")
+
+
+# ---------------------------------------------------------------------------
+# Response
+# ---------------------------------------------------------------------------
+
+
+class DemoModeFlags(BaseModel):
+    financials: bool
+    market_data: bool
+    risk_free_rate: bool
+    market_data_reason: str | None = Field(
+        None,
+        description=(
+            "Why market_data is demo: 'no_api_key', 'rate_limited', 'invalid_response', 'request_failed', or a "
+            "financials reason when the consistency guard switched both sources to demo. None when live."
+        ),
+    )
+    financials_reason: str | None = Field(
+        None, description="Why financials is demo: 'fetch_failed', 'no_usable_facts', or a market-data reason."
+    )
+
+
+AssumptionSource = Literal["user", "company_history", "current", "generic_default", "adaptive", "default"]
+
+
+class AppliedAssumptions(BaseModel):
+    """The assumptions this response was actually computed with. The
+    frontend uses these as the baseline for its instant slider preview."""
+
+    near_term_growth: float
+    near_term_growth_source: AssumptionSource
+    target_fcf_margin: float
+    target_fcf_margin_source: AssumptionSource
+    terminal_growth: float
+    projection_years: int
+    projection_years_source: AssumptionSource
+    treat_sbc_as_expense: bool
+    n_trials: int
+
+
+class CompanyDefaults(BaseModel):
+    """What each assumption defaults to for this company (so the UI can
+    offer a reset and show how far a user's setting is from the company's
+    own history)."""
+
+    near_term_growth: float
+    target_fcf_margin: float
+    target_fcf_margin_source: Literal["current", "generic_default"]
+    projection_years: int
+
+
+class WACCBreakdown(BaseModel):
+    wacc: float
+    cost_of_equity: float
+    cost_of_debt_pre_tax: float
+    cost_of_debt_after_tax: float
+    risk_free_rate: float
+    beta: float
+    reported_beta: float
+    equity_risk_premium: float
+    debt_weight: float
+    equity_weight: float
+
+
+class CompanyMetrics(BaseModel):
+    recent_revenue_growth: float | None = Field(None, description="Latest fiscal year's YoY revenue growth.")
+    historical_revenue_cagr: float
+    growth_anchor: float = Field(description="Recency-weighted average YoY growth: the default near-term growth.")
+    growth_volatility: float = Field(description="Std. dev. of YoY growth; the Monte Carlo growth spread.")
+    current_fcf_margin: float | None = Field(None, description="Revenue-weighted over the last 3 fiscal years.")
+    fcf_basis: str = Field(description="'cfo_capex_sbc', 'cfo_capex', 'nopat_proxy' or 'unavailable'.")
+    rule_of_40: float | None = Field(None, description="(Recent growth + current FCF margin) x 100.")
+
+
+class FanChartPoint(BaseModel):
+    percentile: str
+    value_per_share: float
+
+
+class MonteCarloSummary(BaseModel):
+    n_trials: int
+    n_valid: int
+    growth_sd: float
+    margin_sd: float
+    beta_sd: float
+    terminal_growth_sd: float
+
+
+class PipelineBreakdown(BaseModel):
+    """Every intermediate value from revenue to value per share, so the UI
+    can show the whole calculation (including the equity bridge)."""
+
+    base_revenue: float = Field(description="Last reported fiscal-year revenue.")
+    base_fiscal_year: int
+    final_year_revenue: float
+    starting_fcf_margin: float
+    final_year_fcf: float
+    projection_years: int
+    pv_fcf: float
+    terminal_value: float
+    pv_terminal: float
+    terminal_value_share: float = Field(description="PV of terminal value / enterprise value.")
+    enterprise_value: float
+    cash_and_investments: float
+    total_debt: float
+    minority_interest: float
+    balance_sheet_as_of: str | None
+    equity_value: float
+    diluted_shares: float
+    shares_source: Literal["sec_diluted", "sec_cover_page", "market_data"]
+    shares_as_of: str | None
+
+
+class ValuationCrossCheck(BaseModel):
+    gordon_growth_value_per_share: float
+    exit_multiple_value_per_share: float
+    exit_multiple_assumed: float = Field(description="Generic EV/Revenue exit multiple (a stated assumption).")
+    current_market_enterprise_value: float = Field(
+        description="Market cap + debt + minority interest - cash and investments."
+    )
+    current_market_ev_revenue_multiple: float = Field(description="Current enterprise value / last FY revenue.")
+
+
+class MarketExpectations(BaseModel):
+    """Reverse DCF: what today's price implies, each solved holding every
+    other assumption at its applied value."""
+
+    implied_near_term_growth: float | None = Field(
+        None,
+        description=(
+            "Year-1 revenue growth (fading to terminal growth, like the base case) at which value per share "
+            "equals the current price. Directly comparable with the company's recent growth. None when no rate "
+            "in [-50%, +150%] reproduces the price."
+        ),
+    )
+    implied_target_margin: float | None = Field(
+        None,
+        description="Target FCF margin at which value per share equals the price. None outside [-100%, +100%].",
+    )
+
+
+class HistoricalFinancials(BaseModel):
+    fiscal_years: list[int]
+    period_ends: list[str]
+    revenue: list[float]
+    operating_income: list[float | None]
+    free_cash_flow: list[float | None]
+    fcf_margin: list[float | None]
+    historical_revenue_cagr: float
+
+
+class TrajectoryPoint(BaseModel):
+    year_label: str
+    revenue: float
+    free_cash_flow: float | None
+    is_projected: bool
+
+
+class SensitivityPoint(BaseModel):
+    wacc: float
+    terminal_growth: float
+    value_per_share: float
+
+
+class Sensitivities(BaseModel):
+    """d(value per share)/d(assumption) at the base case, per 1.0 of the
+    assumption (so per 1 percentage point, divide by 100). Lets the
+    frontend estimate the effect of a slider move before the backend
+    answers."""
+
+    near_term_growth: float
+    target_fcf_margin: float
+    terminal_growth: float
+
+
+class ValuationResponse(BaseModel):
+    ticker: str
+    company_name: str | None
+    company_current_price: float
+    price_as_of_date: str | None = Field(
+        None, description="Trading day the price reflects (Alpha Vantage GLOBAL_QUOTE: latest daily close)."
+    )
+    demo_mode: DemoModeFlags
+    assumptions: AppliedAssumptions
+    company_defaults: CompanyDefaults
+    wacc: WACCBreakdown
+    metrics: CompanyMetrics
+    base_case_value_per_share: float
+    implied_margin_of_safety: float = Field(description="(base case value - price) / price.")
+    fan_chart: list[FanChartPoint]
+    monte_carlo: MonteCarloSummary
+    pipeline: PipelineBreakdown
+    cross_check: ValuationCrossCheck
+    market_expectations: MarketExpectations
+    historical_financials: HistoricalFinancials
+    trajectory: list[TrajectoryPoint]
+    sensitivity_grid: list[SensitivityPoint]
+    sensitivities: Sensitivities
+    data_warnings: list[str]
+
+
+class ConfigStatus(BaseModel):
+    alpha_vantage_configured: bool
+    fred_configured: bool
