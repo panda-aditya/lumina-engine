@@ -61,6 +61,17 @@ class DiscountRateSpec:
 
 
 @dataclass
+class Scenarios:
+    """One draw of every randomized input; each array has shape (n_trials,)."""
+
+    growth: np.ndarray
+    margin: np.ndarray
+    beta: np.ndarray
+    wacc: np.ndarray
+    terminal: np.ndarray
+
+
+@dataclass
 class MonteCarloResult:
     value_per_share: np.ndarray  # (n_trials,), NaN where the terminal value is undefined
     percentiles: dict[str, float]  # "P10".."P90" over valid trials
@@ -74,7 +85,7 @@ class MonteCarloSimulator:
         self.beta = beta
         self.years = years
 
-    def run(
+    def draw(
         self,
         n_trials: int,
         near_term_growth: float,
@@ -82,10 +93,10 @@ class MonteCarloSimulator:
         terminal_growth: float,
         uncertainty: UncertaintySpec,
         seed: int | None = 42,
-    ) -> MonteCarloResult:
-        """Runs `n_trials` scenarios centred on the given base-case inputs.
-        The default fixed seed keeps the distribution stable while a slider
-        is dragged; pass None for a fresh draw."""
+    ) -> Scenarios:
+        """The randomized inputs of `n_trials` scenarios (what `run` values).
+        The backtest (evaluation/backtest.py) uses the same draws to score
+        the revenue and margin paths they imply."""
         rng = np.random.default_rng(seed)
 
         growth = rng.normal(near_term_growth, uncertainty.growth_sd, n_trials).clip(-0.5, 1.5)
@@ -103,8 +114,22 @@ class MonteCarloSimulator:
         # singularity (WACC - g must stay positive) and of deep deflation.
         terminal = rng.normal(terminal_growth, uncertainty.terminal_growth_sd, n_trials)
         terminal = np.clip(terminal, -0.02, wacc - 0.01)
+        return Scenarios(growth=growth, margin=margin, beta=beta, wacc=wacc, terminal=terminal)
 
-        values = run_dcf(self.company, growth, margin, terminal, wacc, self.years).value_per_share
+    def run(
+        self,
+        n_trials: int,
+        near_term_growth: float,
+        target_margin: float,
+        terminal_growth: float,
+        uncertainty: UncertaintySpec,
+        seed: int | None = 42,
+    ) -> MonteCarloResult:
+        """Runs `n_trials` scenarios centred on the given base-case inputs.
+        The default fixed seed keeps the distribution stable while a slider
+        is dragged; pass None for a fresh draw."""
+        s = self.draw(n_trials, near_term_growth, target_margin, terminal_growth, uncertainty, seed)
+        values = run_dcf(self.company, s.growth, s.margin, s.terminal, s.wacc, self.years).value_per_share
         valid = values[np.isfinite(values)]
         if valid.size:
             percentiles = {f"P{p}": float(np.percentile(valid, p)) for p in PERCENTILES}

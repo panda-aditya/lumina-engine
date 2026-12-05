@@ -31,7 +31,7 @@
 5. equity value (enterprise value + cash − debt − minority interest);
 6. value per share (÷ diluted shares).
 
-**Monte Carlo distribution.** P10–P90 of value per share across 5,000 scenarios. The subtitle states exactly what varies and by how much.
+**Monte Carlo distribution.** P10–P90 of value per share across 5,000 scenarios. The subtitle states exactly what varies and by how much. Read the range as a lower bound on the uncertainty, not as 80% odds. In the [backtest](evaluation-baseline.md), the same scenarios' revenue-growth range contained only about 64% of 1-year outcomes and 53% of 5-year outcomes.
 
 **Sensitivity heatmap.** Value per share across WACC ± 2 points and terminal growth ± 1 point, coloured against the current price.
 

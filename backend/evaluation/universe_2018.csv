@@ -1,0 +1,301 @@
+cik,name,sic,sic_description,state,revenue_2018,revenue_tag,period_end,tickers
+0000001800,ABBOTT LABORATORIES,2834,Pharmaceutical Preparations,IL,30578000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,ABT
+0000007332,SOUTHWESTERN ENERGY CO,1311,Crude Petroleum & Natural Gas,TX,3862000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0000007536,"ARROW ELECTRONICS, INC.",5065,"Wholesale-Electronic Parts & Equipment, NEC",CO,29676768000.0,Revenues,2018-12-31,ARW
+0000009984,BARNES GROUP INC,3490,Miscellaneous Fabricated Metal Products,CT,1495889000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,
+0000010795,BECTON DICKINSON & CO,3841,Surgical & Medical Instruments & Apparatus,NJ,15983000000.0,Revenues,2018-09-30,BDX
+0000011199,"Amcor Flexibles North America, Inc.",2670,Converted Paper & Paperboard Prods (No Contaners/Boxes),WI,4089900000.0,Revenues,2018-12-31,
+0000012208,"BIO-RAD LABORATORIES, INC.",3826,Laboratory Analytical Instruments,CA,2289415000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,BIO BIO-B
+0000012659,H&R BLOCK INC,7200,Services-Personal Services,MO,3094881000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-04-30,HRB
+0000012927,BOEING CO,3721,Aircraft,VA,101127000000.0,Revenues,2018-12-31,BA BA-PA
+0000014195,BRIGGS & STRATTON CORP,3510,Engines & Turbines,WI,1881294000.0,Revenues,2018-07-01,
+0000014707,CALERES INC,3140,"Footwear, (No Rubber)",MO,2834846000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2019-02-02,CAL
+0000016732,CAMPBELL'S Co,2000,Food and Kindred Products,NJ,8685000000.0,SalesRevenueGoodsNet,2018-07-29,CPB
+0000018230,CATERPILLAR INC,3531,Construction Machinery & Equip,TX,54722000000.0,Revenues,2018-12-31,CAT
+0000018926,"Lumen Technologies, Inc.",4813,Telephone Communications (No Radiotelephone),LA,22580000000.0,Revenues,2018-12-31,LUMN
+0000021076,CLOROX CO /DE/,2842,"Specialty Cleaning, Polishing and Sanitation Preparations",CA,6124000000.0,Revenues,2018-06-30,CLX
+0000026324,CURTISS WRIGHT CORP,3590,Misc Industrial & Commercial Machinery & Equipment,NC,2411835000.0,Revenues,2018-12-31,CW
+0000027419,TARGET CORP,5331,Retail-Variety Stores,MN,75356000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-02-02,TGT
+0000027996,DELUXE CORP,2780,"Blankbooks, Looseleaf Binders & Bookbindg & Relatd Work",MN,1998025000.0,Revenues,2018-12-31,DLX
+0000029534,DOLLAR GENERAL CORP,5331,Retail-Variety Stores,TN,25625043000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-02-01,DG
+0000029644,DONALDSON Co INC,3564,Industrial & Commercial Fans & Blowers & Air Purifing Equip,MN,2734200000.0,Revenues,2018-07-31,DCI
+0000029915,DOW CHEMICAL CO /DE/,2821,"Plastic Materials, Synth Resins & Nonvulcan Elastomers",MI,60278000000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,
+0000029989,OMNICOM GROUP INC.,7311,Services-Advertising Agencies,NY,15290200000.0,Revenues,2018-12-31,OMC
+0000033619,ESTERLINE TECHNOLOGIES CORP,3823,"Industrial Instruments For Measurement, Display, and Control",WA,2034839000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-09-28,
+0000039911,GAP INC,5651,Retail-Family Clothing Stores,CA,16580000000.0,Revenues,2019-02-02,GAP
+0000040211,GATX CORP,4700,Transportation Services,IL,1175100000.0,Revenues,2018-12-31,GATX
+0000040888,"AEROJET ROCKETDYNE HOLDINGS, INC.",3760,Guided Missiles & Space Vehicles & Parts,CA,1895900000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0000040987,GENUINE PARTS CO,5013,Wholesale-Motor Vehicle Supplies & New Parts,GA,16831605000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,GPC
+0000046619,HEICO CORP,3724,Aircraft Engines & Engine Parts,FL,1777721000.0,Revenues,2018-10-31,HEI HEI-A
+0000047111,HERSHEY CO,2060,Sugar & Confectionery Products,PA,7791069000.0,Revenues,2018-12-31,HSY
+0000047518,"Hill-Rom Holdings, Inc.",3841,Surgical & Medical Instruments & Apparatus,IL,2848000000.0,Revenues,2018-09-30,
+0000048039,HollyFrontier Corp,2911,Petroleum Refining,TX,17714666000.0,Revenues,2018-12-31,
+0000055135,KELLY SERVICES INC,7363,Services-Help Supply Services,MI,5513900000.0,Revenues,2018-12-30,KELYA KELYB
+0000057131,LA-Z-BOY INC,2510,Household Furniture,MI,1745401000.0,Revenues,2019-04-27,LZB
+0000058492,LEGGETT & PLATT INC,2510,Household Furniture,MO,4336900000.0,Revenues,2018-12-31,
+0000059440,VECTOR GROUP LTD,2111,Cigarettes,FL,1870262000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,
+0000062996,MASCO CORP /DE/,3430,"Heating Equip, Except Elec & Warm Air; & Plumbing Fixtures",MI,6654000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,MAS
+0000064803,CVS HEALTH Corp,5912,Retail-Drug Stores and Proprietary Stores,RI,194579000000.0,Revenues,2018-12-31,CVS
+0000067215,DYCOM INDUSTRIES INC,1623,"Water, Sewer, Pipeline, Comm & Power Line Construction",FL,3127700000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-01-26,DY
+0000068622,QWEST CORP,4813,Telephone Communications (No Radiotelephone),LA,8395000000.0,Revenues,2018-12-31,CTGG CTHH
+0000072333,NORDSTROM INC,5651,Retail-Family Clothing Stores,WA,15860000000.0,Revenues,2019-02-02,
+0000072903,XCEL ENERGY INC,4931,Electric & Other Services Combined,MN,11537000000.0,Revenues,2018-12-31,XEL XELLL
+0000073088,NORTHWESTERN CORP,4931,Electric & Other Services Combined,SD,1192009000.0,Revenues,2018-12-31,
+0000073756,OCEANEERING INTERNATIONAL INC,1389,"Oil & Gas Field Services, NEC",TX,1909482000.0,Revenues,2018-12-31,OII
+0000074145,OKLAHOMA GAS & ELECTRIC CO,4911,Electric Services,OK,2270300000.0,Revenues,2018-12-31,
+0000075362,PACCAR INC,3711,Motor Vehicles & Passenger Car Bodies,WA,23495700000.0,Revenues,2018-12-31,PCAR
+0000076282,PARK OHIO HOLDINGS CORP,3460,Metal Forgings & Stampings,OH,1658100000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,PKOH
+0000078890,BRINKS CO,4731,Arrangement of  Transportation of  Freight & Cargo,VA,3488900000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,BCO
+0000081061,PUBLIX SUPER MARKETS INC,5411,Retail-Grocery Stores,FL,36395718000.0,Revenues,2018-12-29,
+0000090896,"Champion Homes, Inc.",2451,Mobile Homes,MI,1360043000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-03-30,SKY
+0000091419,J M SMUCKER Co,2033,"Canned, Fruits, Veg, Preserves, Jams & Jellies",OH,7838000000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2019-04-30,SJM
+0000091440,Snap-on Inc,3420,"Cutlery, Handtools & General Hardware",WI,4070400000.0,Revenues,2018-12-29,SNA
+0000094049,STEPAN CO,2840,"Soap, Detergents, Cleang Preparations, Perfumes, Cosmetics",IL,1993857000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,SCL
+0000095552,SUPERIOR INDUSTRIES INTERNATIONAL INC,3714,Motor Vehicle Parts & Accessories,MI,1501827000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0000097216,TEREX CORP,3537,"Industrial Trucks, Tractors, Trailors & Stackers",CT,4517200000.0,Revenues,2018-12-31,TEX
+0000097476,TEXAS INSTRUMENTS INC,3674,Semiconductors & Related Devices,TX,15784000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,TXN
+0000101830,SPRINT LLC,4813,Telephone Communications (No Radiotelephone),KS,33600000000.0,Revenues,2019-03-31,
+0000103379,V F CORP,2320,"Men's & Boys' Furnishgs, Work Clothg, & Allied Garments",CO,10266887000.0,Revenues,2019-03-30,VFC
+0000104169,Walmart Inc.,5331,Retail-Variety Stores,AR,514405000000.0,Revenues,2019-01-31,WMT
+0000105418,WEIS MARKETS INC,5411,Retail-Grocery Stores,PA,3509270000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-29,WMK
+0000106640,WHIRLPOOL CORP /DE/,3630,Household Appliances,MI,21037000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,WHR WHR-PA
+0000109563,APPLIED INDUSTRIAL TECHNOLOGIES INC,5080,"Wholesale-Machinery, Equipment & Supplies",OH,3073274000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-06-30,AIT
+0000205402,GRAYBAR ELECTRIC CO INC,5063,"Wholesale-Electrical Apparatus & Equipment, Wiring Supplies ",MO,7202500000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0000217346,TEXTRON INC,3720,Aircraft & Parts,RI,13972000000.0,Revenues,2018-12-29,TXT
+0000275880,PARSONS CORP,7373,Services-Computer Integrated Systems Design,VA,3560508000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,PSN
+0000277135,"W.W. GRAINGER, INC.",5000,Wholesale-Durable Goods,IL,11221000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,GWW
+0000277509,FEDERAL SIGNAL CORP /DE/,3711,Motor Vehicles & Passenger Car Bodies,IL,1089500000.0,Revenues,2018-12-31,FSS
+0000320187,"NIKE, Inc.",3021,Rubber & Plastics Footwear,OR,39117000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-05-31,NKE
+0000320193,Apple Inc.,3571,Electronic Computers,CA,265595000000.0,Revenues,2018-09-29,AAPL
+0000354908,"Teledyne FLIR, LLC",3812,"Search, Detection, Navigation, Guidance, Aeronautical Sys",CA,1775686000.0,Revenues,2018-12-31,
+0000701374,Six Flags Entertainment Corp/OLD,7990,Services-Miscellaneous Amusement & Recreation,TX,1463707000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,SIX
+0000701985,"Bath & Body Works, Inc.",5990,"Retail-Retail Stores, NEC",OH,13237000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-02-02,BBWI
+0000712515,ELECTRONIC ARTS INC.,7372,Services-Prepackaged Software,CA,4950000000.0,Revenues,2019-03-31,
+0000717954,UNIFIRST CORP,7200,Services-Personal Services,MA,1696489000.0,Revenues,2018-08-25,UNF
+0000723254,CINTAS CORP,2320,"Men's & Boys' Furnishgs, Work Clothg, & Allied Garments",OH,6892303000.0,Revenues,2019-05-31,CTAS
+0000723612,"AVIS BUDGET GROUP, INC.",7510,Services-Auto Rental & Leasing (No Drivers),NJ,9124000000.0,Revenues,2018-12-31,CAR
+0000726513,TRIBUNE MEDIA CO,4833,Television Broadcasting Stations,IL,2009734000.0,Revenues,2018-12-31,
+0000728391,"IPALCO ENTERPRISES, INC.",4911,Electric Services,IN,1450505000.0,Revenues,2018-12-31,
+0000731802,ATMOS ENERGY CORP,4924,Natural Gas Distribution,TX,3115546000.0,Revenues,2018-09-30,ATO
+0000732712,VERIZON COMMUNICATIONS INC,4813,Telephone Communications (No Radiotelephone),NY,130863000000.0,Revenues,2018-12-31,VZ
+0000732834,"CONTINENTAL RESOURCES, INC",1311,Crude Petroleum & Natural Gas,OK,4709586000.0,Revenues,2018-12-31,
+0000743988,XILINX INC,3674,Semiconductors & Related Devices,CA,3059040000.0,Revenues,2019-03-30,
+0000768899,"TrueBlue, Inc.",7363,Services-Help Supply Services,WA,2499207000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-30,TBI
+0000788784,PUBLIC SERVICE ENTERPRISE GROUP INC,4931,Electric & Other Services Combined,NJ,9696000000.0,Revenues,2018-12-31,PEG
+0000789019,MICROSOFT CORP,7372,Services-Prepackaged Software,WA,110360000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-06-30,MSFT
+0000790703,TECH DATA CORP,5045,Wholesale-Computers & Peripheral Equipment & Software,FL,37238950000.0,Revenues,2019-01-31,
+0000793733,SKYWEST INC,4512,"Air Transportation, Scheduled",UT,3221679000.0,Revenues,2018-12-31,SKYW
+0000794323,"Level 3 Parent, LLC",4813,Telephone Communications (No Radiotelephone),CO,7921000000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,
+0000795403,WATTS WATER TECHNOLOGIES INC,3490,Miscellaneous Fabricated Metal Products,MA,1564900000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,WTS
+0000797721,VIASAT INC,4899,"Communications Services, NEC",CA,2068258000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-03-31,VSAT
+0000799292,"M/I HOMES, INC.",1531,Operative Builders,OH,2286282000.0,Revenues,2018-12-31,MHO
+0000800240,ODP Corp,5940,Retail-Miscellaneous Shopping Goods Stores,FL,11015000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-29,
+0000804328,QUALCOMM INC/DE,3663,Radio & Tv Broadcasting & Communications Equipment,CA,22611000000.0,Revenues,2018-09-30,QCOM
+0000808450,NAVISTAR INTERNATIONAL CORP,3711,Motor Vehicles & Passenger Car Bodies,IL,10250000000.0,Revenues,2018-10-31,
+0000811596,KAISER ALUMINUM CORP,3350,Rolling Drawing & Extruding of  Nonferrous Metals,TN,1585900000.0,Revenues,2018-12-31,KALU
+0000812011,VAIL RESORTS INC,7990,Services-Miscellaneous Amusement & Recreation,CO,2011553000.0,Revenues,2018-07-31,MTN
+0000812128,SANDERSON FARMS INC,2015,Poultry Slaughtering and Processing,MS,3315200000.0,Revenues,2018-10-31,
+0000814453,NEWELL BRANDS INC.,3089,"Plastics Products, NEC",GA,10154000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,NWL
+0000815556,FASTENAL CO,5200,"Retail-Building Materials, Hardware, Garden Supply",MN,4965100000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,FAST
+0000817720,SYNAPTICS Inc,3674,Semiconductors & Related Devices,CA,1472200000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-06-29,SYNA
+0000821026,"Andersons, Inc.",5150,Wholesale-Farm Product Raw Materials,OH,3045382000.0,Revenues,2018-12-31,ANDE
+0000822416,PULTEGROUP INC/MI/,1531,Operative Builders,GA,10188331000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,PHM
+0000858339,"CAESARS HOLDINGS, INC.",7011,Hotels & Motels,NV,8391000000.0,Revenues,2018-12-31,
+0000860730,"HCA Healthcare, Inc.",8062,"Services-General Medical & Surgical Hospitals, NEC",TN,46677000000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,HCA
+0000861884,"RELIANCE, INC.",5051,Wholesale-Metals Service Centers & of fices,AZ,11534500000.0,Revenues,2018-12-31,RS
+0000866729,SCHOLASTIC CORP,2731,Books: Publishing or  Publishing & Printing,NY,1653900000.0,Revenues,2019-05-31,SCHL
+0000867773,SUNPOWER CORP,3674,Semiconductors & Related Devices,TX,1202311000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-30,
+0000874761,AES CORP,4991,Cogeneration Services & Small Power Producers,VA,10736000000.0,Revenues,2018-12-31,AES
+0000876883,Stagwell Inc,7311,Services-Advertising Agencies,NY,1475088000.0,Revenues,2018-12-31,STGW
+0000877890,CITRIX SYSTEMS INC,7372,Services-Prepackaged Software,FL,2973903000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0000884940,STEIN MART INC,5651,Retail-Family Clothing Stores,FL,1272732000.0,Revenues,2019-02-02,
+0000885639,KOHLS Corp,5311,Retail-Department Stores,WI,20229000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-02-02,KSS
+0000885725,BOSTON SCIENTIFIC CORP,3841,Surgical & Medical Instruments & Apparatus,MA,9823000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,BSX
+0000886835,SUPERIOR ENERGY SERVICES INC,1389,"Oil & Gas Field Services, NEC",TX,1478857000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0000887730,KEMET CORP,3670,Electronic Components & Accessories,FL,1382818000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-03-31,
+0000887921,REVLON INC /DE/,2844,"Perfumes, Cosmetics & Other Toilet Preparations",NY,2564500000.0,Revenues,2018-12-31,
+0000887936,"FTI CONSULTING, INC",8742,Services-Management Consulting Services,DC,2027877000.0,Revenues,2018-12-31,FCN
+0000889900,PATTERSON UTI ENERGY INC,1381,Drilling Oil & Gas Wells,TX,3326997000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,PTEN
+0000890491,BARNES & NOBLE INC,5940,Retail-Miscellaneous Shopping Goods Stores,NY,3552745000.0,Revenues,2019-04-27,
+0000892537,MANTECH INTERNATIONAL CORP,8741,Services-Management Services,VA,1958557000.0,Revenues,2018-12-31,
+0000895126,EXPAND ENERGY Corp,1311,Crude Petroleum & Natural Gas,TX,10030000000.0,Revenues,2018-12-31,EXE
+0000896264,USANA HEALTH SCIENCES INC,2833,Medicinal Chemicals & Botanical Products,UT,1189248000.0,Revenues,2018-12-29,USNA
+0000898293,JABIL INC,3672,Printed Circuit Boards,FL,22095416000.0,Revenues,2018-08-31,JBL
+0000899866,"ALEXION PHARMACEUTICALS, INC.",2834,Pharmaceutical Preparations,MA,4131200000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0000900075,COPART INC,5500,Retail-Auto Dealers & Gasoline Stations,TX,1805695000.0,Revenues,2018-07-31,CPRT
+0000901491,PAPA JOHNS INTERNATIONAL INC,5812,Retail-Eating  Places,KY,1662871000.0,Revenues,2018-12-30,PZZA
+0000903129,Gentherm Inc,3714,Motor Vehicle Parts & Accessories,MI,1048505000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,THRM
+0000906553,BOYD GAMING CORP,7011,Hotels & Motels,NV,2626730000.0,Revenues,2018-12-31,BYD
+0000909832,COSTCO WHOLESALE CORP /NEW,5331,Retail-Variety Stores,WA,141576000000.0,Revenues,2018-09-02,COST
+0000912615,URBAN OUTFITTERS INC,5651,Retail-Family Clothing Stores,PA,3950623000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-01-31,URBN
+0000915840,BEAZER HOMES USA INC,1531,Operative Builders,GA,2107133000.0,Revenues,2018-09-30,
+0000915913,ALBEMARLE CORP,2821,"Plastic Materials, Synth Resins & Nonvulcan Elastomers",NC,3374950000.0,Revenues,2018-12-31,ALB ALB-PA
+0000916540,DARLING INGREDIENTS INC.,2070,Fats & Oils,TX,3387726000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-29,DAR
+0000918965,"SCANSOURCE, INC.",5045,Wholesale-Computers & Peripheral Equipment & Software,SC,3846260000.0,Revenues,2018-06-30,SCSC
+0000922224,PPL Corp,4911,Electric Services,PA,7785000000.0,Revenues,2018-12-31,PPL PPLC
+0000927066,DAVITA INC.,8090,"Services-Misc Health & Allied Services, NEC",CO,11404851000.0,Revenues,2018-12-31,DVA
+0000927653,MCKESSON CORP,5122,"Wholesale-Drugs, Proprietaries & Druggists' Sundries",TX,214319000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-03-31,MCK
+0000943819,RESMED INC,3841,Surgical & Medical Instruments & Apparatus,CA,2340196000.0,Revenues,2018-06-30,RMD RSMDF
+0000945764,DENBURY INC,1311,Crude Petroleum & Natural Gas,TX,1473625000.0,Revenues,2018-12-31,
+0001000623,"Mativ Holdings, Inc.",2621,Paper Mills,GA,1041300000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,MATV
+0001001250,ESTEE LAUDER COMPANIES INC,2844,"Perfumes, Cosmetics & Other Toilet Preparations",NY,13683000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-06-30,EL
+0001003078,MSC INDUSTRIAL DIRECT CO INC,5084,Wholesale-Industrial Machinery & Equipment,NY,3203878000.0,Revenues,2018-09-01,MSM
+0001012100,SEALED AIR CORP/DE,2820,"Plastic Material, Synth Resin/Rubber, Cellulos (No Glass)",NC,4732700000.0,Revenues,2018-12-31,
+0001013462,ANSYS INC,7372,Services-Prepackaged Software,PA,1293636000.0,Revenues,2018-12-31,ANSS
+0001014473,VERISIGN INC/CA,7371,Services-Computer Programming Services,VA,1214969000.0,Revenues,2018-12-31,VRSN
+0001017480,HIBBETT INC,5940,Retail-Miscellaneous Shopping Goods Stores,AL,1008682000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-02-02,
+0001019849,"PENSKE AUTOMOTIVE GROUP, INC.",5500,Retail-Auto Dealers & Gasoline Stations,MI,22785100000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,PAG
+0001020710,DXP ENTERPRISES INC,5084,Wholesale-Industrial Machinery & Equipment,TX,1218709000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,DXPE
+0001021635,OGE ENERGY CORP.,4911,Electric Services,OK,2270300000.0,Revenues,2018-12-31,OGE
+0001021860,NOV Inc.,3533,Oil & Gas Field Machinery & Equipment,TX,8453000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,NOV
+0001024478,"ROCKWELL AUTOMATION, INC",3829,"Measuring & Controlling Devices, NEC",WI,6666000000.0,Revenues,2018-09-30,ROK
+0001031203,GROUP 1 AUTOMOTIVE INC,5500,Retail-Auto Dealers & Gasoline Stations,TX,11601400000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,GPI
+0001032208,SEMPRA,4932,Gas & Other Services Combined,CA,10102000000.0,Revenues,2018-12-31,SRE SREA
+0001037676,"ARCH RESOURCES, INC.",1221,Bituminous Coal & Lignite Surface Mining,MO,2451787000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001040593,CARRIZO OIL & GAS INC,1311,Crude Petroleum & Natural Gas,TX,1065942000.0,Revenues,2018-12-31,
+0001043604,JUNIPER NETWORKS INC,3576,Computer Communications Equipment,CA,4647500000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001047122,RAYTHEON CO/,3812,"Search, Detection, Navigation, Guidance, Aeronautical Sys",MA,27058000000.0,Revenues,2018-12-31,
+0001050797,COLUMBIA SPORTSWEAR CO,2300,Apparel & Other Finishd Prods of  Fabrics & Similar Matl,OR,2802326000.0,Revenues,2018-12-31,COLM
+0001050915,"QUANTA SERVICES, INC.",1731,Electrical Work,TX,11171423000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,PWR
+0001057060,MARINEMAX INC,5531,Retail-Auto & Home Supply Stores,FL,1177371000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-09-30,HZO
+0001057877,IDACORP INC,4911,Electric Services,ID,1312112000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,IDA
+0001058090,CHIPOTLE MEXICAN GRILL INC,5812,Retail-Eating  Places,CA,4864985000.0,Revenues,2018-12-31,CMG
+0001062231,Dauch Corp,3714,Motor Vehicle Parts & Accessories,MI,7270400000.0,Revenues,2018-12-31,DCH
+0001064728,PEABODY ENERGY CORP,1221,Bituminous Coal & Lignite Surface Mining,MO,5581800000.0,Revenues,2018-12-31,BTU
+0001070412,CNX Resources Corp,1311,Crude Petroleum & Natural Gas,PA,1730434000.0,Revenues,2018-12-31,CNX
+0001084048,"ZIFF DAVIS, INC.",4822,Telegraph & Other Message Communications,NY,1207295000.0,Revenues,2018-12-31,ZD
+0001089531,"KINGOLD JEWELRY, INC.",7389,"Services-Business Services, NEC",NY,2475666092.0,Revenues,2018-12-31,
+0001090872,"AGILENT TECHNOLOGIES, INC.",3826,Laboratory Analytical Instruments,CA,4914000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-10-31,A
+0001091667,"CHARTER COMMUNICATIONS, INC. /MO/",4841,Cable & Other Pay Television Services,CT,43634000000.0,Revenues,2018-12-31,CHTR CHTRP
+0001100682,"CHARLES RIVER LABORATORIES INTERNATIONAL, INC.",8731,Services-Commercial Physical & Biological Research,MA,2266096000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-29,CRL
+0001104657,MATERION Corp,3460,Metal Forgings & Stampings,OH,1207815000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,MTRN
+0001109354,BRUKER CORP,3826,Laboratory Analytical Instruments,MA,1895600000.0,Revenues,2018-12-31,BRKR BRKRP
+0001110805,NuStar Energy L.P.,4610,Pipe Lines (No Natural Gas),TX,1520262000.0,Revenues,2018-12-31,
+0001113256,"MERITOR, INC.",3714,Motor Vehicle Parts & Accessories,MI,4178000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-09-30,
+0001123360,GLOBAL PAYMENTS INC,7389,"Services-Business Services, NEC",GA,3366366000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,GPN
+0001125376,"ENSIGN GROUP, INC",8051,Services-Skilled Nursing Care Facilities,CA,1754601000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,ENSG
+0001130310,CENTERPOINT ENERGY INC,4911,Electric Services,TX,6282000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,CNP
+0001130464,Bright Horizon Energy Corp,4911,Electric Services,SD,1754268000.0,Revenues,2018-12-31,HZN BKH
+0001135185,ATLAS AIR WORLDWIDE HOLDINGS INC,4522,"Air Transportation, Nonscheduled",NY,2677724000.0,Revenues,2018-12-31,
+0001140859,"Cencora, Inc.",5122,"Wholesale-Drugs, Proprietaries & Druggists' Sundries",PA,167939635000.0,Revenues,2018-09-30,COR
+0001144519,BUNGELTD,2070,Fats & Oils,MO,45743000000.0,Revenues,2018-12-31,
+0001158463,JETBLUE AIRWAYS CORP,4512,"Air Transportation, Scheduled",NY,7658000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,JBLU
+0001159281,AlerisLife Inc.,8051,Services-Skilled Nursing Care Facilities,MA,1390394000.0,Revenues,2018-12-31,
+0001163165,CONOCOPHILLIPS,2911,Petroleum Refining,TX,38727000000.0,Revenues,2018-12-31,COP
+0001166126,"Old COPPER Company, Inc.",5311,Retail-Department Stores,TX,12019000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-02-02,
+0001166691,COMCAST CORP,4841,Cable & Other Pay Television Services,PA,94507000000.0,Revenues,2018-12-31,CMCSA CCZ
+0001170010,CARMAX INC,5500,Retail-Auto Dealers & Gasoline Stations,VA,18173100000.0,Revenues,2019-02-28,KMX
+0001172222,HAWAIIAN HOLDINGS INC,4512,"Air Transportation, Scheduled",HI,2837411000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001174922,WYNN RESORTS LTD,7011,Hotels & Motels,NV,6717660000.0,Revenues,2018-12-31,WYNN
+0001227654,COMPASS MINERALS INTERNATIONAL INC,1400,Mining & Quarrying of  Nonmetallic Minerals (No Fuels),KS,1079500000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,CMP
+0001255474,Whiting Holdings LLC,1311,Crude Petroleum & Natural Gas,TX,2081414000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001257640,KRONOS WORLDWIDE INC,2810,Industrial Inorganic Chemicals,TX,1661900000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,KRO
+0001271833,CCO HOLDINGS LLC,4841,Cable & Other Pay Television Services,CT,43620000000.0,Revenues,2018-12-31,
+0001282266,"WINDSTREAM HOLDINGS, INC.",4813,Telephone Communications (No Radiotelephone),AR,5713100000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001286681,DOMINOS PIZZA INC,5140,Wholesale-Groceries & Related Products,MI,3432867000.0,Revenues,2018-12-30,DPZ
+0001296435,Neenah Inc,2621,Paper Mills,GA,1034900000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001303313,"LHC Group, Inc",8082,Services-Home Health Care Services,LA,1809963000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001304421,"Consolidated Communications Holdings, Inc.",4813,Telephone Communications (No Radiotelephone),IL,1399074000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001306830,Celanese Corp,2820,"Plastic Material, Synth Resin/Rubber, Cellulos (No Glass)",TX,7155000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,CE
+0001315255,"GTT Communications, Inc.",4813,Telephone Communications (No Radiotelephone),VA,1490800000.0,Revenues,2018-12-31,
+0001319947,Designer Brands Inc.,5661,Retail-Shoe Stores,OH,3177918000.0,Revenues,2019-02-02,DBI
+0001320414,SELECT MEDICAL HOLDINGS CORP,8060,Services-Hospitals,PA,5081258000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001324424,"Expedia Group, Inc.",4700,Transportation Services,WA,11223000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,EXPE
+0001326160,Duke Energy CORP,4931,Electric & Other Services Combined,NC,23757000000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,DUK DUKB DUK-PA DUKU
+0001335258,"Live Nation Entertainment, Inc.",7900,Services-Amusement & Recreation Services,CA,10787800000.0,Revenues,2018-12-31,LYV
+0001336047,"Boardwalk Pipeline Partners, LP",4922,Natural Gas Transmission,TX,1223700000.0,Revenues,2018-12-31,
+0001336917,"Under Armour, Inc.",2300,Apparel & Other Finishd Prods of  Fabrics & Similar Matl,MD,5193185000.0,Revenues,2018-12-31,UAA UA
+0001338065,"DCP Midstream, LP",4922,Natural Gas Transmission,CO,9822000000.0,Revenues,2018-12-31,
+0001341439,ORACLE CORP,7372,Services-Prepackaged Software,TX,39506000000.0,Revenues,2019-05-31,ORCL ORCL-PD
+0001350381,INNERWORKINGS INC,7389,"Services-Business Services, NEC",IL,1121551000.0,Revenues,2018-12-31,
+0001351051,"Genesis Healthcare, Inc.",8051,Services-Skilled Nursing Care Facilities,PA,4976650000.0,Revenues,2018-12-31,
+0001353283,SPLUNK INC,7372,Services-Prepackaged Software,CA,1803010000.0,Revenues,2019-01-31,
+0001357615,"KBR, INC.",1600,Heavy Construction Other Than Bldg Const - Contractors,TX,4913000000.0,Revenues,2018-12-31,KBR
+0001358071,CONCHO RESOURCES INC,1311,Crude Petroleum & Natural Gas,TX,4151000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001362004,"ICF International, Inc.",8742,Services-Management Consulting Services,VA,1337973000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,ICFI
+0001362468,Allegiant Travel CO,4512,"Air Transportation, Scheduled",NV,1667447000.0,Revenues,2018-12-31,ALGT
+0001370946,Owens Corning,3290,"Abrasive, Asbestos & Misc Nonmetallic Mineral Prods",OH,7057000000.0,Revenues,2018-12-31,OC
+0001374535,Altra Industrial Motion Corp.,3569,"General Industrial Machinery & Equipment, NEC",MA,1175300000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001375365,"Super Micro Computer, Inc.",3571,Electronic Computers,CA,3360492000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-06-30,SMCI SMCIP
+0001396033,"LL Flooring Holdings, Inc.",5211,Retail-Lumber & Other Building Materials Dealers,VA,1084636000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001400891,"iHeartMedia, Inc.",4832,Radio Broadcasting Stations,TX,3611323000.0,Revenues,2018-12-31,IHRT IHRTB IHETW
+0001417398,"Hillenbrand, Inc.",3990,Miscellaneous Manufacturing Industries,IN,1770100000.0,Revenues,2018-09-30,
+0001420302,"LogMeIn, Inc.",7372,Services-Prepackaged Software,MA,1203992000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,
+0001426945,"Echo Global Logistics, Inc.",4731,Arrangement of  Transportation of  Freight & Cargo,IL,2439701000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,
+0001440024,"Roadrunner Transportation Systems, Inc.",4731,Arrangement of  Transportation of  Freight & Cargo,WI,2216141000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001442145,"Verisk Analytics, Inc.",7374,Services-Computer Processing & Data Preparation,NJ,2395100000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,VRSK
+0001455684,"TPI COMPOSITES, INC",3510,Engines & Turbines,AZ,1029624000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001467623,"DROPBOX, INC.",7372,Services-Prepackaged Software,CA,1391700000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,DBX
+0001467858,General Motors Co,3711,Motor Vehicles & Passenger Car Bodies,MI,147049000000.0,Revenues,2018-12-31,GM
+0001478242,IQVIA HOLDINGS INC.,8731,Services-Commercial Physical & Biological Research,NC,10412000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,IQV
+0001481582,Ryerson Holding Corp,5051,Wholesale-Metals Service Centers & of fices,IL,4408400000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,RYZ
+0001490281,"Groupon, Inc.",7311,Services-Advertising Agencies,IL,2636746000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,GRPN
+0001492633,Nielsen Holdings plc,7389,"Services-Business Services, NEC",NY,6515000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001498710,"Spirit Aviation Holdings, Inc.",4512,"Air Transportation, Scheduled",FL,3323034000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001499200,"Sabine Pass Liquefaction, LLC",4924,Natural Gas Distribution,TX,6127000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001502034,"GNC HOLDINGS, INC.",5400,Retail-Food Stores,PA,2353523000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001507079,"Floor & Decor Holdings, Inc.",5211,Retail-Lumber & Other Building Materials Dealers,GA,1709848000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-27,FND
+0001507615,ANDEAVOR LOGISTICS LP,4610,Pipe Lines (No Natural Gas),OH,2380000000.0,Revenues,2018-12-31,
+0001514991,AMC Global Media Inc.,4841,Cable & Other Pay Television Services,NY,2971929000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,AMCX
+0001517228,"Vistance Networks, Inc.",3663,Radio & Tv Broadcasting & Communications Equipment,TX,4568500000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,VISN
+0001525221,Bristow Group Inc.,4522,"Air Transportation, Nonscheduled",TX,1323971000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-03-31,VTOL
+0001525287,Sprague Resources LP,5171,Wholesale-Petroleum Bulk Stations & Terminals,NH,3771133000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001526520,"TripAdvisor, Inc.",7370,"Services-Computer Programming, Data Processing, Etc.",MA,1615000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,TRIP
+0001528837,Sanchez Energy Corp,1311,Crude Petroleum & Natural Gas,TX,1056914000.0,Revenues,2018-12-31,
+0001529463,"FTS International, Inc.",1389,"Oil & Gas Field Services, NEC",TX,1543300000.0,Revenues,2018-12-31,
+0001533526,"GLOBAL BRASS & COPPER HOLDINGS, INC.",3350,Rolling Drawing & Extruding of  Nonferrous Metals,IL,1765400000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001533932,"Worldpay, Inc.",7389,"Services-Business Services, NEC",OH,3925400000.0,Revenues,2018-12-31,
+0001539838,"Diamondback Energy, Inc.",1311,Crude Petroleum & Natural Gas,TX,2176256000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,FANG
+0001540947,"EQM Midstream Partners, LP",4922,Natural Gas Transmission,PA,1495098000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001543151,"Uber Technologies, Inc",7389,"Services-Business Services, NEC",CA,10433000000.0,Revenues,2018-12-31,UBER
+0001546417,"Bloomin' Brands, Inc.",5812,Retail-Eating  Places,FL,4126413000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-30,BLMN
+0001552000,MPLX LP,4610,Pipe Lines (No Natural Gas),OH,7005000000.0,Revenues,2018-12-31,MPLX
+0001555082,EP Energy LLC,1311,Crude Petroleum & Natural Gas,TX,1324000000.0,Revenues,2018-12-31,
+0001561680,"Tri Pointe Homes, Inc.",1531,Operative Builders,NV,3262747000.0,Revenues,2018-12-31,
+0001566011,PBF Holding Co LLC,2911,Petroleum Refining,NJ,27164000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001567683,"Clearway Energy, Inc.",4911,Electric Services,NJ,1053000000.0,Revenues,2018-12-31,CWEN
+0001571123,Science Applications International Corp,7373,Services-Computer Integrated Systems Design,VA,4659000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-02-01,SAIC
+0001572910,PHILLIPS 66 PARTNERS LP,4610,Pipe Lines (No Natural Gas),TX,1045000000.0,Revenues,2018-12-31,
+0001573097,"HD Supply Holdings, Inc.",5000,Wholesale-Durable Goods,GA,6047000000.0,Revenues,2019-02-03,
+0001579684,"USA TODAY Co., Inc.",2711,Newspapers: Publishing or  Publishing & Printing,NY,1526024000.0,Revenues,2018-12-30,TDAY
+0001580670,"LGI Homes, Inc.",1531,Operative Builders,TX,1504400000.0,Revenues,2018-12-31,LGIH
+0001591763,"Enable Midstream Partners, LP",4922,Natural Gas Transmission,OK,3431000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001593195,Tribune Publishing Co,2711,Newspapers: Publishing or  Publishing & Printing,IL,1005662000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-30,
+0001596532,"Arista Networks, Inc.",3576,Computer Communications Equipment,CA,2151369000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,ANET
+0001597672,RAYONIER ADVANCED MATERIALS INC.,2611,Pulp Mills,FL,1956994000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,RYAM
+0001598968,Antero Midstream Partners LP,4922,Natural Gas Transmission,CO,1028522000.0,Revenues,2018-12-31,
+0001600438,GMS Inc.,5030,Wholesale-Lumber & Other Construction Materials,GA,3116032000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-04-30,
+0001606268,"Via Renewables, Inc.",4931,Electric & Other Services Combined,TX,1005928000.0,Revenues,2018-12-31,
+0001609711,GoDaddy Inc.,7373,Services-Computer Integrated Systems Design,AZ,2660100000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,GDDY
+0001610092,"Diplomat Pharmacy, Inc.",5912,Retail-Drug Stores and Proprietary Stores,MI,5492524000.0,Revenues,2018-12-31,
+0001613859,"PRA Health Sciences, Inc.",8731,Services-Commercial Physical & Biological Research,NC,2871922000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001616000,"Xenia Hotels & Resorts, Inc.",7011,Hotels & Motels,FL,1058207000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,XHR
+0001616707,Wayfair Inc.,5961,Retail-Catalog & Mail-Order Houses,MA,6779174000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,W
+0001616862,Axalta Coating Systems Ltd.,2851,"Paints, Varnishes, Lacquers, Enamels & Allied Prods",PA,4696000000.0,Revenues,2018-12-31,AXTA
+0001617406,Park Hotels & Resorts Inc.,7011,Hotels & Motels,VA,2737000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,PK
+0001618756,Restaurant Brands International Inc.,5812,Retail-Eating  Places,FL,5357000000.0,Revenues,2018-12-31,QSR
+0001618921,"Walgreens Boots Alliance, Inc.",5912,Retail-Drug Stores and Proprietary Stores,IL,131537000000.0,Revenues,2018-08-31,
+0001630805,"Babcock & Wilcox Enterprises, Inc.",3433,"Heating Equipment, Except Electric & Warm Air Furnaces",OH,1062388000.0,Revenues,2018-12-31,BW BW-PA
+0001631825,"Presidio, Inc.",5045,Wholesale-Computers & Peripheral Equipment & Software,NY,2765200000.0,Revenues,2018-06-30,
+0001633917,"PayPal Holdings, Inc.",7389,"Services-Business Services, NEC",CA,15451000000.0,Revenues,2018-12-31,PYPL
+0001633931,"QXO Insulation, LLC",1700,Construction - Special Trade Contractors,FL,2384249000.0,Revenues,2018-12-31,
+0001637880,"Tri-State Generation & Transmission Association, Inc.",4911,Electric Services,CO,1320837000.0,Revenues,2018-12-31,
+0001639300,"Ollie's Bargain Outlet Holdings, Inc.",5331,Retail-Variety Stores,PA,1241377000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2019-02-02,OLLI
+0001645494,ARRIS International plc,3663,Radio & Tv Broadcasting & Communications Equipment,GA,6742640000.0,RevenueFromContractWithCustomerIncludingAssessedTax,2018-12-31,
+0001652044,Alphabet Inc.,7370,"Services-Computer Programming, Data Processing, Etc.",CA,136819000000.0,Revenues,2018-12-31,GOOGL GOOG GOOGM GOOGN
+0001653477,Ingevity Corp,2800,Chemicals & Allied Products,SC,1133600000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,NGVT
+0001669600,"Liberty Expedia Holdings, Inc.",5960,Retail-Nonstore Retailers,CO,11449000000.0,Revenues,2018-12-31,
+0001674168,Hilton Grand Vacations Inc.,7000,"Hotels, Rooming Houses, Camps & Other Lodging Places",FL,1999000000.0,Revenues,2018-12-31,HGV
+0001674335,"JELD-WEN Holding, Inc.",2430,"Millwood, Veneer, Plywood, & Structural Wood Members",NC,4346847000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,JELD
+0001693256,"Select Water Solutions, Inc.",1389,"Oil & Gas Field Services, NEC",TX,1528930000.0,Revenues,2018-12-31,WTTR
+0001694028,Liberty Energy Inc.,1389,"Oil & Gas Field Services, NEC",CO,2155136000.0,Revenues,2018-12-31,LBRT
+0001704715,"Alpha Metallurgical Resources, Inc.",1221,Bituminous Coal & Lignite Surface Mining,TN,2031205000.0,Revenues,2018-12-31,AMR
+0001718512,Gates Industrial Corp Ltd.,3560,General Industrial Machinery & Equipment,CO,3347600000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-29,GTES
+0001723089,ChampionX Corp,3530,"Construction, Mining & Materials Handling Machinery & Equip",TX,1218156000.0,Revenues,2018-12-31,
+0001752836,"COVETRUS, INC.",5912,Retail-Drug Stores and Proprietary Stores,ME,3778000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-29,
+0001760965,"Kontoor Brands, Inc.",2320,"Men's & Boys' Furnishgs, Work Clothg, & Allied Garments",NC,2763998000.0,Revenues,2018-12-29,KTB
+0001783180,CARRIER GLOBAL Corp,3585,Air-Cond & Warm Air Heatg Equip & Comm & Indl Refrig Equip,FL,18914000000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,CARR
+0001786842,Vontier Corp,3824,Totalizing Fluid Meters & Counting Devices,NC,2665900000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,VNT
+0001792580,Ovintiv Inc.,1311,Crude Petroleum & Natural Gas,CO,5939000000.0,Revenues,2018-12-31,OVV
+0001799208,"Dun & Bradstreet Holdings, Inc.",7320,"Services-Consumer Credit Reporting, Collection Agencies",FL,1716400000.0,RevenueFromContractWithCustomerExcludingAssessedTax,2018-12-31,
+0001808834,"PROG Holdings, Inc.",7359,"Services-Equipment Rental & Leasing, NEC",UT,2036299000.0,Revenues,2018-12-31,PRG

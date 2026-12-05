@@ -76,6 +76,14 @@ Anything fetched recently is skipped. The tickers come from `universe.txt` plus 
 
 Providers never fall back to demo data: that decision belongs to `data_service.py`.
 
+## Evaluation
+
+`evaluation/` checks the model's forecasts against what later happened, using the store's as-of view, so a forecast can only see what was filed by its date:
+- `universe.py` draws the fixed evaluation universe from SEC data alone: 300 US non-financial operating companies with at least $1B of 2018 revenue, including those since acquired or delisted. It is committed as `evaluation/universe_2018.csv`.
+- `backtest.py` stores those companies' filings in a separate database (`backend/data/evaluation.db`). For each fiscal year from 2018 on, it rebuilds what was public on the day that year's 10-K was filed and makes the forecast the app would have made then. It scores that forecast against the next five years as first published, alongside naive baselines.
+
+`MonteCarloSimulator.draw` gives the backtest the app's own scenario draws, so the intervals it scores are the ones the app shows. Results are in `evaluation/results/` and [evaluation-baseline.md](evaluation-baseline.md).
+
 ## Module responsibilities
 
 | Module | Responsibility |
@@ -96,6 +104,8 @@ Providers never fall back to demo data: that decision belongs to `data_service.p
 | `schemas.py` | Pydantic request/response models (mirrored in `frontend/types.ts`) |
 | `main.py` | FastAPI app, CORS, endpoints, error mapping, scheduler lifecycle |
 | `scripts/record_sec_fixtures.py` | Records trimmed `companyfacts` fixtures for the golden-file tests |
+| `evaluation/universe.py` | The fixed evaluation universe: 300 US non-financial companies sampled by a rule set on 2018 data |
+| `evaluation/backtest.py` | Point-in-time backtest of the model's revenue-growth and FCF-margin forecasts, with baselines and calibration ([results](evaluation-baseline.md)) |
 
 ## Frontend state management
 

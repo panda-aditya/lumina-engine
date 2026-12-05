@@ -1,7 +1,8 @@
 """
 providers/sec.py
 
-SEC EDGAR: the ticker -> CIK map and XBRL `companyfacts` documents. No key
+SEC EDGAR: the ticker -> CIK map, XBRL `companyfacts` documents, XBRL
+frames (one value per filer for a period) and filer submissions. No key
 is required, but SEC asks for a descriptive User-Agent with a contact
 address and allows at most 10 requests per second.
 """
@@ -17,6 +18,8 @@ class SECProvider(HttpProvider):
     name = "sec"
     TICKER_MAP_URL = "https://www.sec.gov/files/company_tickers.json"
     FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+    FRAMES_URL = "https://data.sec.gov/api/xbrl/frames/{taxonomy}/{tag}/{unit}/{period}.json"
+    SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 
     def __init__(self, user_agent: str, **kwargs: Any) -> None:
         kwargs.setdefault("min_interval", 0.11)  # SEC fair-access limit: 10 requests/second
@@ -35,6 +38,22 @@ class SECProvider(HttpProvider):
         if not mapping:
             raise ProviderError(INVALID_RESPONSE, "sec: empty ticker map")
         return mapping
+
+    def frame(self, tag: str, period: str, unit: str = "USD", taxonomy: str = "us-gaap") -> list[dict[str, Any]]:
+        """One value of `tag` per filer for a calendar period (e.g. "CY2018"):
+        rows of {cik, entityName, loc, start, end, val, accn}."""
+        data = self.get_json(self.FRAMES_URL.format(taxonomy=taxonomy, tag=tag, unit=unit, period=period))
+        rows = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ProviderError(INVALID_RESPONSE, f"sec: frame {tag}/{period} has no data")
+        return rows
+
+    def submissions(self, cik: str) -> dict[str, Any]:
+        """Filer metadata (name, SIC code, addresses, tickers) and recent filings."""
+        data = self.get_json(self.SUBMISSIONS_URL.format(cik=cik.zfill(10)))
+        if not isinstance(data, dict) or "filings" not in data:
+            raise ProviderError(INVALID_RESPONSE, f"sec: submissions for CIK {cik} are malformed")
+        return data
 
     def company_facts(self, cik: str) -> dict[str, Any]:
         """The raw companyfacts document for a filer."""

@@ -4,6 +4,28 @@ All notable changes to Lumina Engine are documented here. Pre-1.0 development (b
 
 ## [Unreleased]
 
+### Phase 2: evaluation harness ([baseline](docs/evaluation-baseline.md))
+
+- **Evaluation universe** (`evaluation/universe.py`). 300 US non-financial operating companies with at least $1B of 2018 revenue, drawn from SEC data with a fixed seed by a rule set before any backtest. It includes the 108 since acquired or delisted. The universe is committed as `evaluation/universe_2018.csv`, with its selection log.
+- **Point-in-time backtest** (`python -m evaluation.backtest`). For each company and fiscal year from 2018 on:
+  - it rebuilds what was public on the day that year's 10-K was filed, from the store's as-of view;
+  - it makes the app's default forecast, with the app's own Monte Carlo draws;
+  - it scores revenue growth and FCF margin 1–5 years out against each year as first published.
+
+  Baselines: last year's growth, the historical CAGR, the anchor without its fade, zero growth, and last year's margin. Metrics: mean and median error, bias, P10–P90 coverage and interval score, broken down by growth, origin year, listing status and margin default. A test rewrites every filing made after a date and checks that no earlier forecast changes. Results are byte-for-byte reproducible and committed in `evaluation/results/`.
+- **Baseline results** ([docs/evaluation-baseline.md](docs/evaluation-baseline.md)):
+  - 1-year revenue-growth error is 15.5 points, against 13.9 for zero growth; the model is the most accurate method tested only at 4–5 years;
+  - fast growers are over-forecast by 34 points;
+  - the P10–P90 band holds 64% of 1-year outcomes, not 80%;
+  - the held 3-year FCF margin beats last year's margin, but the generic 15% target biases forecasts for companies that aren't FCF-positive.
+
+  These set the bar for the sentiment channels.
+- `MonteCarloSimulator.draw` returns a run's scenario draws (the same draws, in the same order), so the backtest scores the app's own distribution. App output is unchanged.
+- SEC provider: `frame()` (XBRL frames) and `submissions()` (filer metadata).
+- Parser: `revenue_first_filed()`, with the earliest filing across all revenue tags.
+- Parser fix, found by the backtest: `RegulatedAndUnregulatedOperatingRevenue` is now a primary revenue tag. Utilities that report total revenue only under it, such as Xcel Energy since 2019, were valued on years-old revenue.
+- Backend tests: 157 → 184.
+
 ### Phase 1: point-in-time data platform
 
 - **Point-in-time store** (`store/`, SQLite). It holds:

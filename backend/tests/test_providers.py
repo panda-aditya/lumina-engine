@@ -115,6 +115,26 @@ def test_sec_company_facts_requires_facts() -> None:
     assert info.value.reason == "invalid_response"
 
 
+def test_sec_frame_returns_rows_and_builds_the_url() -> None:
+    row = {"cik": 320193, "entityName": "Apple Inc.", "loc": "US-CA", "end": "2018-09-29", "val": 2.6e11}
+    http = FakeHttp(FakeResponse(200, {"data": [row]}), FakeResponse(200, {"taxonomy": "us-gaap"}))
+    sec = SECProvider("ua", http_get=http, min_interval=0)
+    assert sec.frame("Revenues", "CY2018") == [row]
+    assert http.requests[0]["url"].endswith("/frames/us-gaap/Revenues/USD/CY2018.json")
+    with pytest.raises(ProviderError) as info:
+        sec.frame("Revenues", "CY2019")
+    assert info.value.reason == "invalid_response"
+
+
+def test_sec_submissions_pads_the_cik_and_requires_filings() -> None:
+    http = FakeHttp(FakeResponse(200, {"name": "X", "filings": {}}), FakeResponse(200, {"name": "Y"}))
+    sec = SECProvider("ua", http_get=http, min_interval=0)
+    assert sec.submissions("1418091")["name"] == "X"
+    assert http.requests[0]["url"].endswith("/submissions/CIK0001418091.json")
+    with pytest.raises(ProviderError):
+        sec.submissions("1")
+
+
 # --- Alpha Vantage ----------------------------------------------------------------
 
 OVERVIEW = {"MarketCapitalization": "3000000000000", "SharesOutstanding": "15000000000", "Beta": "1.2"}

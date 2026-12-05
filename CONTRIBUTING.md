@@ -13,6 +13,7 @@ Thanks for your interest — this started as a solo quantitative finance portfol
 - If you change `backend/schemas.py`, update `frontend/types.ts` and `docs/api.md` in the same PR.
 - New data sources go in `backend/providers/` as an `HttpProvider` subclass that returns data or raises `ProviderError`, never demo data. Store what it returns in `backend/store/` with the date it became public, add an ingestion job in `jobs/ingest.py`, and test it with a fake HTTP function (see `tests/test_providers.py`); tests never use the network.
 - Schema changes are a new entry at the end of `MIGRATIONS` in `store/schema.py`; never edit an existing one.
+- Changes to the forecast (growth anchor, fade, margins, Monte Carlo spreads) are measured, not asserted. Re-run `python -m evaluation.backtest` and put the change in MAE and P10–P90 coverage against [the published baseline](docs/evaluation-baseline.md) in the PR. Never edit `evaluation/universe_2018.csv` to improve a result.
 - Keep functions type-hinted (Python) / typed (TypeScript). Backend modules follow PEP 257 docstrings.
 
 ## Commit messages

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from sec_parser import parse_company_facts
+from sec_parser import parse_company_facts, revenue_first_filed
 from tests.conftest import APPLE, DATADOG, MICROSOFT, NVIDIA, WALMART, load_companyfacts, load_history
 
 # Revenue per fiscal year, $ millions, as reported in each 10-K.
@@ -135,6 +135,30 @@ def test_c1_restatement_wins_but_year_label_comes_from_original_filing() -> None
     history = parse_company_facts(_doc(Revenues=rows))
     assert history.fiscal_years == [2022, 2023, 2024]
     assert history.revenue[-1] == 155.0
+
+
+def test_utility_revenue_tag_after_a_switch() -> None:
+    # Xcel Energy: Revenues through FY2018, then only RegulatedAndUnregulatedOperatingRevenue.
+    doc = _doc(
+        Revenues=[_annual(11_537.0, 2018)],
+        RegulatedAndUnregulatedOperatingRevenue=[_annual(11_529.0, 2019), _annual(11_526.0, 2020)],
+    )
+    history = parse_company_facts(doc)
+    assert history.period_ends == ["2018-12-31", "2019-12-31", "2020-12-31"]
+    assert history.revenue == [11_537.0, 11_529.0, 11_526.0]
+
+
+def test_revenue_first_filed_spans_a_tag_switch() -> None:
+    # FY2018 first reported under a fallback tag; the next 10-K (new revenue
+    # standard) repeats it under a primary tag. It became public in 2019.
+    doc = _doc(
+        SalesRevenueGoodsNet=[_annual(100.0, 2018)],
+        RevenueFromContractWithCustomerExcludingAssessedTax=[
+            _row(101.0, "2018-01-01", "2018-12-31", "2020-02-15", 2019),
+            _annual(110.0, 2019),
+        ],
+    )
+    assert revenue_first_filed(doc) == {"2018-12-31": "2019-02-15", "2019-12-31": "2020-02-15"}
 
 
 def test_c2_operating_income_from_alternative_cost_tags() -> None:

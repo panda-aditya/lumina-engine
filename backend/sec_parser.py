@@ -61,7 +61,15 @@ _STRUCTURAL_BREAK_RATIO = 3.0
 
 # --- Tag candidates (order = priority) --------------------------------------
 
-REVENUE_PRIMARY = ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet")
+# RegulatedAndUnregulatedOperatingRevenue is total operating revenue for
+# utilities that split regulated and unregulated operations (Xcel Energy has
+# used only it since 2019; found by the backtest, docs/evaluation-baseline.md).
+REVENUE_PRIMARY = (
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "SalesRevenueNet",
+    "RegulatedAndUnregulatedOperatingRevenue",
+)
 REVENUE_FALLBACK = (
     "RevenueFromContractWithCustomerIncludingAssessedTax",
     "SalesRevenueGoodsNet",
@@ -433,6 +441,22 @@ def _latest_cover_page_shares(facts: dict[str, Any]) -> tuple[float | None, str 
         return None, None
     latest = max(rows, key=lambda r: (r.get("end", ""), r.get("filed", "")))
     return float(latest["val"]), latest.get("end")
+
+
+def revenue_first_filed(data: dict[str, Any]) -> dict[str, str]:
+    """Period end -> the date that fiscal year's revenue was first filed
+    (normally the 10-K where it was the current year), under any revenue
+    tag: a filer that switched tags (e.g. at ASC 606 adoption) reported the
+    year first under its old tag. This is when the year became public: a
+    backtest forecasting from that year must use only facts filed on or
+    before this date."""
+    facts = data.get("facts", {})
+    first: dict[str, str] = {}
+    for tag in REVENUE_PRIMARY + REVENUE_FALLBACK:
+        for end, av in _annual_values(facts, tag).items():
+            if av.value > 0 and av.first_filed and (end not in first or av.first_filed < first[end]):
+                first[end] = av.first_filed
+    return {end: first[end] for end in _revenue_by_end(facts) if end in first}
 
 
 # --- Entry point -------------------------------------------------------------

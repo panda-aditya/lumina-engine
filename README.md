@@ -13,7 +13,7 @@ One number is never the whole answer, so the engine also:
 - runs 5,000 Monte Carlo scenarios over growth, margin, beta and terminal growth, each varied by the company's own historical volatility, to give a P10–P90 range;
 - solves backward from the share price for the **near-term growth** and the **FCF margin** the market is pricing in, and shows each next to the company's actual figure, so a disagreement with the market becomes something you can reason about.
 
-The [roadmap](docs/audit-and-sentiment-roadmap.md) extends the model with market sentiment (regime, positioning, filing and news tone) and a backtested evaluation harness.
+A [point-in-time backtest](docs/evaluation-baseline.md) measures the forecasts against what actually happened. The [roadmap](docs/audit-and-sentiment-roadmap.md) extends the model with market sentiment (regime, positioning, filing and news tone); each addition is kept only if it improves that measurement.
 
 ## Key features
 
@@ -25,9 +25,14 @@ The [roadmap](docs/audit-and-sentiment-roadmap.md) extends the model with market
 - **Reverse DCF.** Market-implied near-term growth and target FCF margin, compared like for like with the company's own numbers.
 - **One vectorized DCF.** The base case, 5,000 Monte Carlo scenarios, the sensitivity grid and the reverse-DCF solvers all run through the same function.
 - **Point-in-time data store.** Ingestion jobs (cron or a built-in daily scheduler) load SEC filings, quotes and Treasury yields into SQLite, each stamped with the date it became public, so a backtest can see exactly what was known on any past date. Requests read the store and make no vendor calls: about 5 ms each.
+- **Measured against outcomes.** A backtest replays the model's forecasts for 300 companies from 2018 on, using only what had been filed by each forecast's date. The sample includes companies since acquired or delisted. Each forecast is scored against what happened next and against naive baselines. [Results](docs/evaluation-baseline.md).
 - **Honest about its data.** A failed refresh keeps serving the stored data and says so. Demo data is used only when nothing was ever stored, is clearly flagged, and is never mixed with live data. A **Data notes** card lists anything unusual found in the filings.
 - **Interactive dashboard.** Sliders start at the company's own defaults; moves show an instant estimate from the backend's sensitivities, confirmed ~300 ms later.
-- **Tested.** 157 backend tests and 9 frontend unit tests, enforced in CI with linting and dependency audits. The backend tests include golden files, a reference-loop DCF, a regression test for every audit finding, and point-in-time store round trips.
+- **Tested.** 184 backend tests and 9 frontend unit tests, enforced in CI with linting and dependency audits. The backend tests include:
+  - golden files and a reference-loop DCF;
+  - a regression test for every audit finding;
+  - point-in-time store round trips;
+  - a check that no backtest forecast can see a later filing.
 
 ## Demo
 
@@ -77,6 +82,7 @@ lumina-engine/
 │   ├── providers/              # SEC, Alpha Vantage, FRED: rate limits, retries, typed errors
 │   ├── store/                  # Point-in-time SQLite store (schema + repository)
 │   ├── jobs/                   # Ingestion jobs + CLI (python -m jobs.ingest), daily scheduler
+│   ├── evaluation/             # Evaluation universe + point-in-time backtest and its results
 │   ├── universe.txt            # Tickers the ingestion job keeps fresh
 │   ├── valuation_service.py    # Pure orchestration: data + assumptions -> response
 │   ├── valuation_engine.py     # Anchors, FCF, vectorized DCF, reverse DCF, sensitivities
@@ -203,6 +209,7 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - the DCF against a plain reference loop;
 - the equity bridge, solvers, sensitivities and Monte Carlo calibration;
 - providers (retries, quotas, typed failures), the store (exact round trips, as-of reads), ingestion jobs and the request path's data policy;
+- the evaluation universe rule and the backtest, including a check that rewriting every filing made after a date changes no forecast made before it;
 - key redaction, and the full HTTP path for five companies, including a check that store-backed requests make no vendor calls and stay under 50 ms.
 
 ## Design decisions
@@ -221,11 +228,17 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - No explicit buyback or dilution forecast: today's diluted share count is held flat.
 - Operating leases aren't in the equity bridge yet (finance leases are, where tagged with debt), and the exit-multiple cross-check uses a generic 6× EV/Revenue.
 - Alpha Vantage's free tier gives the latest daily close, not intraday prices, and allows 25 calls a day (12 tickers' quotes); larger universes refresh oldest-first over several days.
-- Nothing yet measures whether the forecasts are accurate. That is Phase 2 of the [roadmap](docs/audit-and-sentiment-roadmap.md).
+- The forecasts are measured, and the [backtest](docs/evaluation-baseline.md) shows clear weaknesses:
+  - 1- to 3-year revenue-growth forecasts don't beat zero growth;
+  - high past growth is extrapolated far too much;
+  - the Monte Carlo range is too narrow (about 64% of 1-year outcomes fall inside a band meant to hold 80%);
+  - for companies that aren't FCF-positive, the generic 15% target margin biases forecasts upward.
+
+  Fixing these is the next step of the roadmap.
 
 ## Roadmap
 
-[docs/audit-and-sentiment-roadmap.md](docs/audit-and-sentiment-roadmap.md). Phases 0 (base model) and 1 (point-in-time data platform) are done. Next: an evaluation harness, sentiment signals as inputs to the discount rate, the growth prior and the uncertainty, and a separately backtested return-prediction layer.
+[docs/audit-and-sentiment-roadmap.md](docs/audit-and-sentiment-roadmap.md). Phases 0 (base model), 1 (point-in-time data platform) and 2 (evaluation harness and [baseline](docs/evaluation-baseline.md)) are done. Next: sentiment signals and base rates as inputs to the discount rate, the growth prior and the uncertainty, each kept only if it beats the baseline out-of-sample; then a separately backtested return-prediction layer.
 
 ## Contributing
 

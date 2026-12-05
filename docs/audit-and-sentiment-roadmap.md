@@ -13,7 +13,7 @@ The short version: the current model has several correctness bugs that would dis
 
 ## Status
 
-**Phase 0 is done** (see [CHANGELOG.md](../CHANGELOG.md)). Findings C1–C10, S1–S4, M1, M4, M5 and M7 are fixed, each with a regression test, and the backend engineering items in §1.4 are addressed. M2 and M3 are partly done: the recency-weighted growth anchor and market-value debt weights are in; the base-rate growth fade and regime-driven ERP come with Phases 2 and 4. M6 and M8 are still open. S5 (request-cost limits) matters only once the API is deployed publicly.
+**Phase 0 is done** (see [CHANGELOG.md](../CHANGELOG.md)). Findings C1–C10, S1–S4, M1, M4, M5 and M7 are fixed, each with a regression test, and the backend engineering items in §1.4 are addressed. M2 and M3 are partly done: the recency-weighted growth anchor and market-value debt weights are in; the base-rate growth fade and regime-driven ERP come with Phase 4. M6 is still open; M8 is closed by Phase 2. S5 (request-cost limits) matters only once the API is deployed publicly.
 
 **Phase 1 is done.** The modules:
 - `providers/`: one interface for SEC, Alpha Vantage and FRED, with rate limits, retries and typed failures;
@@ -36,6 +36,24 @@ Where Phase 0 differs from the plan below:
 - The 3× truncation heuristic was kept, as a warning-raising backstop against inconsistent early XBRL data, rather than removed. With the parser fixed it no longer fires on any of the five golden-file companies.
 - Demo fallbacks are cached for 30 seconds instead of never, so an outage doesn't send every request to a failing vendor.
 - `mypy` and Playwright (Phase 6) are not in CI yet; ruff, pytest, Vitest and dependency audits are.
+
+**Phase 2 is done.** Results: [evaluation-baseline.md](evaluation-baseline.md). The modules are `evaluation/universe.py` (the fixed universe) and `evaluation/backtest.py` (the point-in-time backtest). The backtest scores the current model's revenue-growth and FCF-margin forecasts, and its Monte Carlo bands, on 300 companies (1,683 forecast origins, FY2018–FY2025). It uses EDGAR data only.
+
+Exit criteria:
+- Baseline numbers are published in `docs/`, and the raw observations are committed.
+- Every later change is measured against them: CONTRIBUTING requires a re-run and the deltas in the PR.
+
+What the baseline changes in this plan:
+- M8 is closed.
+- M2's base-rate fade is now a measured need. At 1–3 years, past growth doesn't beat zero growth, and fast growers are over-forecast by about 34 points. So channel B is compared against a base-rate-shrunk anchor, not only today's model.
+- Channel C has a concrete target: the bands hold 64% of 1-year and 54% of 5-year outcomes, against 80%.
+- The generic 15% target margin (for companies that aren't FCF-positive) is the main source of margin bias. Replacing it with an industry base rate is added to Phase 4.
+
+Where Phase 2 differs from the plan:
+- FCF-margin forecasts are scored too, not only revenue growth.
+- Coverage is tested on revenue and margins only: testing value per share against later prices needs the price history planned for Phase 5.
+- Universe membership uses SEC's 2018 frames, which include revenue reported later. As a result, 14 companies that listed or were spun off after 2018 are included, entering at their first 10-K. This is disclosed in the report.
+- The backtest found one parser gap, now fixed: a utility revenue tag.
 
 ---
 
@@ -235,8 +253,8 @@ No channel moves the headline valuation unless it beats the baseline out-of-samp
 | Component | Test | Metric | Baseline |
 |---|---|---|---|
 | Fixed fundamentals (Phase 0) | Golden-file parsing tests | Exact match to 10-K figures | — |
-| Growth prior (B) | Walk-forward forecast of next-FY revenue growth | MAE / RMSE | Historical-CAGR anchor (today's model) |
-| MC width (C) | Coverage of realized revenue (and later price) by P10–P90 | Coverage ≈ 80%; interval score | Today's fixed-σ Monte Carlo |
+| Growth prior (B) | Walk-forward forecast of next-FY revenue growth | MAE / RMSE | Today's model ([baseline](evaluation-baseline.md)) and a base-rate-shrunk anchor |
+| MC width (C) | Coverage of realized revenue (and later price) by P10–P90 | Coverage ≈ 80%; interval score | Today's Monte Carlo (64% coverage at 1 year, [baseline](evaluation-baseline.md)) |
 | ERP mapping (A) | Fit to Damodaran's implied-ERP series | Tracking error | Constant 5.5% |
 | Prediction (D) | Monthly walk-forward with purge/embargo | Rank IC, top-minus-bottom spread, Brier score, reliability curve | Momentum-only and value-only models |
 | Every sentiment family | Ablation: add/remove each family | Change in the metrics above | — |
@@ -255,7 +273,7 @@ Sizes are relative (S ≈ days, M ≈ 1–2 weeks, L ≈ several weeks for one d
 | **1. Data platform** | Provider interface, point-in-time store, scheduled ingestion, request path reads only from the store | M | Nightly job populates the universe; no vendor calls during requests; p50 latency < 50 ms |
 | **2. Evaluation harness** | Point-in-time backtest of revenue-growth forecasts using EDGAR only; Monte Carlo coverage test; baseline report for the *current* model | M | Baseline numbers published in `docs/`; every later change is measured against them |
 | **3. Sentiment ingestion (free sources first)** | FRED regime series; Form 4; FINRA short interest; filing tone (Loughran–McDonald + FinBERT); news via whichever source passes the tier check | L | Signals stored point-in-time with coverage stats per ticker |
-| **4. Channels A–C + UI** | ERP mapping, growth prior, disagreement-scaled Monte Carlo; sentiment panel; value bridge; `sentiment_mode` | M | Each channel either shows an out-of-sample improvement (→ `apply`) or stays `inform`-only, documented either way |
+| **4. Channels A–C + UI** | ERP mapping, growth prior (from a base rate), disagreement-scaled Monte Carlo; an industry base rate in place of the generic 15% margin; sentiment panel; value bridge; `sentiment_mode` | M | Each channel either shows an out-of-sample improvement (→ `apply`) or stays `inform`-only, documented either way |
 | **5. Prediction layer (D)** | Price history source; feature store; logistic baseline → gradient boosting if justified; calibration; model card | L | Walk-forward report, reliability plot, model card in the UI |
 | **6. Hardening (rolling)** | Split `main.py`; one vectorized engine; `ruff` + `mypy`; CI on all branches; `pip-audit` / `npm audit`; Vitest + Playwright; pinned lockfiles | M | CI enforces all of the above |
 

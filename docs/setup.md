@@ -37,7 +37,7 @@ Verify:
 ```powershell
 pytest
 ```
-Expect `157 passed`. The tests use recorded SEC filings, so they need no network or keys.
+Expect `184 passed`. The tests use recorded SEC filings, so they need no network or keys.
 
 Fill the data store (optional: the API also fetches any data it doesn't have on first use):
 ```powershell
@@ -52,6 +52,12 @@ uvicorn main:app --reload --port 8000
 Check http://localhost:8000/api/health returns `{"status":"ok"}`, and http://localhost:8000/api/data/status shows what the store holds.
 
 To keep the store fresh automatically, either set `LUMINA_SCHEDULER=on` in `.env` (the API process runs the job daily at 22:30 UTC, and once at startup), or schedule `python -m jobs.ingest` with cron or Task Scheduler.
+
+Run the forecast backtest (optional; needs no keys):
+```powershell
+python -m evaluation.backtest --fetch
+```
+This fetches the 300 evaluation companies' filings from SEC into `backend/data/evaluation.db` (about 5 minutes), separate from the app's store. It then rewrites `evaluation/results/`. See [evaluation-baseline.md](evaluation-baseline.md) for what it measures.
 
 ## 3. Frontend
 In a second terminal:
