@@ -28,12 +28,20 @@ Built as a full-stack quantitative finance portfolio project: a working, end-to-
 
 ## Demo
 
-Screenshots go in `docs/screenshots/` — see [docs/screenshots/README.md](docs/screenshots/README.md) for what to capture, then reference them here, e.g.:
+![Dashboard overview: valuation headline, assumption sliders and key metrics](docs/screenshots/dashboard-overview.png)
 
-```markdown
-![Dashboard overview](docs/screenshots/dashboard-overview.png)
-![Fan chart and Market Expectations panel](docs/screenshots/fan-chart.png)
-```
+**Market Expectations (reverse DCF).** The growth rate the current price implies, next to the company's own historical growth.
+
+![Market Expectations panel](docs/screenshots/market-expectations.png)
+
+**Monte Carlo distribution.** P10 to P90 value per share from 5,000 trials, against the current price.
+
+![Monte Carlo fan chart](docs/screenshots/fan-chart.png)
+
+**Revenue trajectory and sensitivity.** Projected revenue anchored to historical CAGR, and value per share across WACC and terminal growth.
+
+![Revenue trajectory chart](docs/screenshots/revenue-trajectory.png)
+![WACC and terminal growth sensitivity heatmap](docs/screenshots/sensitivity-heatmap.png)
 
 ## Architecture
 

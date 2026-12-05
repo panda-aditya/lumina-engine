@@ -1,16 +1,13 @@
 # Screenshots
 
-Add screenshots here and reference them from the main README's Demo section. Suggested captures:
+The root README's Demo section shows these files. Capture them from a loaded valuation (e.g. `DDOG`) at roughly 1400px wide, in PNG:
 
-- Dashboard idle state (no ticker entered yet)
-- A loaded valuation showing the Hero headline, MetricsGrid, and fan chart
-- The Market Expectations / reverse-DCF panel
-- The Revenue Trajectory chart and Sensitivity Heatmap
-- Light and dark theme side by side
-- A slider mid-drag, showing the live estimate badge
+| File | What it shows |
+|---|---|
+| `dashboard-overview.png` | Top of the page: Hero headline, ControlPanel sliders and MetricsGrid |
+| `market-expectations.png` | The Market Expectations (reverse DCF) panel |
+| `fan-chart.png` | The Monte Carlo fan chart with the current-price line |
+| `revenue-trajectory.png` | The Revenue Trajectory chart |
+| `sensitivity-heatmap.png` | The WACC / terminal-growth Sensitivity Heatmap |
 
-Recommended: PNG, ~1400px wide, named descriptively (e.g. `dashboard-overview.png`, `fan-chart.png`, `market-expectations.png`), then referenced in the root README like:
-
-```markdown
-![Dashboard overview](docs/screenshots/dashboard-overview.png)
-```
+Prefer live data (API keys set in `backend/.env`) so the data-source badge doesn't read "Demo data".
