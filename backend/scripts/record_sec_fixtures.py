@@ -34,37 +34,6 @@ TICKER_MAP_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 
 
-def _wanted_tags() -> set[str]:
-    tags: set[str] = set()
-    for name in dir(sec_parser):
-        value = getattr(sec_parser, name)
-        if name.isupper() and isinstance(value, tuple):
-            for item in value:
-                tags.update(item if isinstance(item, tuple) else (item,))
-    return tags
-
-
-def trim(data: dict, since: str) -> dict:
-    wanted = _wanted_tags()
-    out = {"cik": data.get("cik"), "entityName": data.get("entityName"), "facts": {}}
-    for namespace, tags in data.get("facts", {}).items():
-        for tag, body in tags.items():
-            if namespace == "us-gaap" and tag not in wanted:
-                continue
-            if namespace == "dei" and tag != "EntityCommonStockSharesOutstanding":
-                continue
-            if namespace not in ("us-gaap", "dei"):
-                continue
-            units = {}
-            for unit, rows in body.get("units", {}).items():
-                kept = [r for r in rows if r.get("end", "") >= since and r.get("form") in sec_parser.PERIODIC_FORMS]
-                if kept:
-                    units[unit] = kept
-            if units:
-                out["facts"].setdefault(namespace, {})[tag] = {"units": units}
-    return out
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("symbols", nargs="+", help="Tickers (fetched live) or CIK########## names (with --from-dir)")
@@ -88,7 +57,7 @@ def main() -> None:
             resp = requests.get(FACTS_URL.format(cik=cik), headers=headers, timeout=30)
             resp.raise_for_status()
             data = resp.json()
-        trimmed = trim(data, args.since)
+        trimmed = sec_parser.trim_company_facts(data, since=args.since)
         cik = str(trimmed["cik"]).zfill(10)
         path = FIXTURE_DIR / f"CIK{cik}.json.gz"
         with gzip.open(path, "wt", encoding="utf-8") as fh:

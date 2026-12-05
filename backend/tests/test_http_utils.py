@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import logging
 
+import pytest
 import requests
 
-import api_clients
 from http_utils import describe_error, redact
+from providers.alphavantage import AlphaVantageProvider
+from providers.base import ProviderError
+from providers.fred import FREDProvider
 
 URL = "https://www.alphavantage.co/query?function=OVERVIEW&symbol=MSFT&apikey=SECRET123"
 
@@ -26,21 +29,29 @@ def test_describe_error_redacts_and_names_the_exception() -> None:
     assert "SECRET123" not in message
 
 
-def test_client_failure_logs_are_redacted(monkeypatch, caplog) -> None:
+def test_provider_failures_are_redacted(caplog) -> None:
     def failing_get(*args, **kwargs):
         raise requests.ConnectionError(f"Max retries exceeded with url: {URL}")
 
-    monkeypatch.setattr(api_clients.requests, "get", failing_get)
-    with caplog.at_level(logging.WARNING, logger="api_clients"):
-        snapshot = api_clients.AlphaVantageClient("SECRET123").get_market_snapshot("MSFT")
-        rate, is_demo = api_clients.FREDClient("FREDSECRET").get_risk_free_rate()
-    assert snapshot.is_demo_data and snapshot.demo_reason == "request_failed"
-    assert is_demo and rate == api_clients.FREDClient.DEMO_RISK_FREE_RATE
-    assert caplog.records
-    assert "SECRET123" not in caplog.text and "FREDSECRET" not in caplog.text
+    av = AlphaVantageProvider("SECRET123", http_get=failing_get, sleep=lambda s: None, min_interval=0)
+    fred = FREDProvider("FREDSECRET", http_get=failing_get, sleep=lambda s: None, min_interval=0)
+    errors = []
+    with caplog.at_level(logging.INFO, logger="providers"):
+        for call in (lambda: av.market_quote("MSFT"), lambda: fred.observations("DGS10")):
+            with pytest.raises(ProviderError) as info:
+                call()
+            errors.append(str(info.value))
+    assert all(info for info in errors)
+    assert caplog.records  # the retries were logged ...
+    for text in [caplog.text, *errors]:  # ... without the keys
+        assert "SECRET123" not in text and "FREDSECRET" not in text
+
+
+def test_provider_error_messages_are_redacted() -> None:
+    assert "SECRET123" not in str(ProviderError("request_failed", f"failed: {URL}"))
 
 
 def test_logging_filter_redacts_formatted_arguments(caplog) -> None:
-    with caplog.at_level(logging.WARNING, logger="api_clients"):
-        logging.getLogger("api_clients").warning("failed: %s", URL)
+    with caplog.at_level(logging.WARNING, logger="providers"):
+        logging.getLogger("providers").warning("failed: %s", URL)
     assert "SECRET123" not in caplog.text

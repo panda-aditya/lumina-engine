@@ -264,3 +264,26 @@ class ValuationResponse(BaseModel):
 class ConfigStatus(BaseModel):
     alpha_vantage_configured: bool
     fred_configured: bool
+
+
+class IngestionRunInfo(BaseModel):
+    job: str  # "ticker_map", "sec", "market" or "macro"
+    status: str
+    started_at: str
+    finished_at: str | None
+    items_ok: int
+    items_failed: int
+    detail: str | None
+
+
+class DataStatus(BaseModel):
+    """What the point-in-time store holds and how it is kept fresh."""
+
+    scheduler_enabled: bool
+    next_scheduled_run: str | None
+    refresh_on_request: bool
+    counts: dict[str, int]
+    risk_free_rate_date: str | None
+    alpha_vantage_calls_today: int
+    alpha_vantage_daily_limit: int
+    recent_runs: list[IngestionRunInfo]

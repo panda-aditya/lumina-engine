@@ -37,13 +37,21 @@ Verify:
 ```powershell
 pytest
 ```
-Expect `96 passed`. The tests use recorded SEC filings, so they need no network or keys.
+Expect `157 passed`. The tests use recorded SEC filings, so they need no network or keys.
+
+Fill the data store (optional: the API also fetches any data it doesn't have on first use):
+```powershell
+python -m jobs.ingest
+```
+This fetches SEC's ticker map and filings, Alpha Vantage quotes and the FRED 10-year yield for the tickers in `universe.txt`, into `backend/data/lumina.db`. Running it again skips anything fetched recently. Without keys, the market and macro steps are skipped.
 
 Start the server:
 ```powershell
 uvicorn main:app --reload --port 8000
 ```
-Check http://localhost:8000/api/health returns `{"status":"ok"}`.
+Check http://localhost:8000/api/health returns `{"status":"ok"}`, and http://localhost:8000/api/data/status shows what the store holds.
+
+To keep the store fresh automatically, either set `LUMINA_SCHEDULER=on` in `.env` (the API process runs the job daily at 22:30 UTC, and once at startup), or schedule `python -m jobs.ingest` with cron or Task Scheduler.
 
 ## 3. Frontend
 In a second terminal:

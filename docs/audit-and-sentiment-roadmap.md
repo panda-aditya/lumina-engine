@@ -15,7 +15,24 @@ The short version: the current model has several correctness bugs that would dis
 
 **Phase 0 is done** (see [CHANGELOG.md](../CHANGELOG.md)). Findings C1–C10, S1–S4, M1, M4, M5 and M7 are fixed, each with a regression test, and the backend engineering items in §1.4 are addressed. M2 and M3 are partly done: the recency-weighted growth anchor and market-value debt weights are in; the base-rate growth fade and regime-driven ERP come with Phases 2 and 4. M6 and M8 are still open. S5 (request-cost limits) matters only once the API is deployed publicly.
 
-Where the implementation differs from the plan below:
+**Phase 1 is done.** The modules:
+- `providers/`: one interface for SEC, Alpha Vantage and FRED, with rate limits, retries and typed failures;
+- `store/`: a point-in-time SQLite store, with SEC facts keyed by filing date, market snapshots by fetch time and macro series by publication date;
+- `jobs/`: the ingestion CLI and an optional in-process daily scheduler;
+- `data_service.py`: requests read the store.
+
+Exit criteria:
+- The ingestion job populates the universe.
+- Requests for stored data make no vendor calls; a test asserts this.
+- Warm p50 latency is about 5 ms, against a 50 ms target.
+
+Where Phase 1 differs from the plan:
+- The backend keeps its flat layout (`providers/`, `store/`, `jobs/` beside the existing modules) rather than moving to `backend/lumina/`; the module split is the same.
+- Data the store has never held is fetched once during the request that needs it (write-through), so any ticker still works without being in the universe; it is then refreshed by the daily job.
+- Daily price *history* is not ingested yet. Only the latest quote is stored, because the free Alpha Vantage tier allows 25 calls a day. A price-history source is Decision 4 below, needed by Phase 5.
+- Changed SEC filings are detected by refetching each company's `companyfacts` daily. EDGAR's submissions or daily-index feeds could limit refetches to companies that filed, which matters once the universe is in the hundreds.
+
+Where Phase 0 differs from the plan below:
 - The 3× truncation heuristic was kept, as a warning-raising backstop against inconsistent early XBRL data, rather than removed. With the parser fixed it no longer fires on any of the five golden-file companies.
 - Demo fallbacks are cached for 30 seconds instead of never, so an outage doesn't send every request to a failing vendor.
 - `mypy` and Playwright (Phase 6) are not in CI yet; ruff, pytest, Vitest and dependency audits are.

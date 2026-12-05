@@ -26,9 +26,34 @@ Whether server-side API keys are configured. Booleans only; key values are never
 
 ---
 
+## `GET /api/data/status`
+
+What the point-in-time store holds and how it's kept fresh. Useful to check the ingestion job. Example (abridged):
+
+```json
+{
+  "scheduler_enabled": true,
+  "next_scheduled_run": "2026-12-05T22:30:00Z",
+  "refresh_on_request": false,
+  "counts": { "tickers": 10341, "companies": 7, "sec_facts": 22225, "market_snapshots": 7, "macro_observations": 6480 },
+  "risk_free_rate_date": "2026-12-03",
+  "alpha_vantage_calls_today": 14,
+  "alpha_vantage_daily_limit": 25,
+  "recent_runs": [
+    { "job": "market", "status": "ok", "started_at": "2026-12-04T22:30:01Z", "finished_at": "2026-12-04T22:30:16Z",
+      "items_ok": 7, "items_failed": 0, "detail": null },
+    "…"
+  ]
+}
+```
+
+`recent_runs` lists the latest runs of each job (`ticker_map`, `sec`, `market`, `macro`). `status` is `ok`, `partial` (some items failed) or `failed`; `detail` holds a note (e.g. `stopped: rate_limited (3 tickers left)`) and the first few errors.
+
+---
+
 ## `POST /api/valuation/{ticker}`
 
-Runs the valuation for a ticker. The dashboard calls it on load and again after every (debounced) assumption change. External data is cached per source, so repeat calls only re-run the model (a few milliseconds).
+Runs the valuation for a ticker. The dashboard calls it on load and again after every (debounced) assumption change. Data comes from the point-in-time store, so repeat calls only re-run the model (a few milliseconds).
 
 **Path parameter:** `ticker`: 1–10 letters, digits, `.` or `-`; case-insensitive.
 
@@ -157,7 +182,7 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
 - **`historical_financials.free_cash_flow`**: operating cash flow − capex − SBC (or without SBC, per the request); after-tax operating income when cash flows aren't reported; `null` when neither is. `metrics.fcf_basis` names the method used for the latest year.
 - **`sensitivity_grid`**: WACC ± 2 points × terminal growth ± 1 point. Cells where WACC is less than 1 point above terminal growth are omitted.
 - **`sensitivities`**: d(value per share)/d(assumption), per 1.0 of the assumption (divide by 100 for one percentage point). The dashboard uses them for its instant slider preview.
-- **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, or a generic margin default.
+- **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, a generic margin default, or a price that couldn't be refreshed (the stored price is used, and its date given).
 
 ### Errors
 
@@ -166,8 +191,8 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
 | 404 | The ticker isn't in SEC's ticker map | `"Unknown ticker 'XYZ'. Check the symbol, or pass its SEC CIK in the request as 'cik'."` |
 | 422 | Invalid ticker format or request field (FastAPI validation: `detail` is a list) | e.g. `[{"loc": ["body", "terminal_growth"], "msg": "…"}]` |
 | 422 | Data can't support a valuation: no revenue, no price, no share count, or terminal growth within 1 point of WACC | a sentence explaining which |
-| 502 | Unexpected failure while loading data (vendor failures normally fall back to demo data instead) | `"Failed to fetch external data. Try again shortly."` Details are logged server-side with API keys redacted. |
+| 502 | Unexpected failure while loading data (vendor failures normally fall back to stored or demo data instead) | `"Failed to fetch external data. Try again shortly."` Details are logged server-side with API keys redacted. |
 
-### Demo data
+### Stored data and demo data
 
-Each source falls back to clearly flagged demo data when it fails. `demo_mode` says which, and why: `no_api_key`, `rate_limited`, `invalid_response` or `request_failed` for market data; `fetch_failed` or `no_usable_facts` for SEC financials. If only one of financials and market data is demo, both switch to the same fictional company ("Demo SaaS Co."), so real filings are never divided by a fictional share count or compared with a fictional price. The reason that triggered the switch is reported on both flags.
+Data is served from the store when it's there. A failed refresh (rate limit, outage) keeps serving the stored data and adds a `data_warnings` note. A source falls back to clearly flagged demo data only when nothing was ever stored for it and the fetch fails. `demo_mode` says which, and why: `no_api_key`, `rate_limited`, `invalid_response` or `request_failed` for market data; `fetch_failed` or `no_usable_facts` for SEC financials. If only one of financials and market data is demo, both switch to the same fictional company ("Demo SaaS Co."), so real filings are never divided by a fictional share count or compared with a fictional price. The reason that triggered the switch is reported on both flags.

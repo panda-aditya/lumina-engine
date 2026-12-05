@@ -1,0 +1,15 @@
+# Tickers the ingestion job keeps fresh (python -m jobs.ingest), one per line.
+# Tickers users look up are added to the store automatically and refreshed too.
+#
+# This is a starter list. The evaluation harness (roadmap Phase 2) needs a
+# fixed universe chosen before any backtest is run: see "Decisions needed"
+# in docs/audit-and-sentiment-roadmap.md.
+#
+# Free Alpha Vantage keys allow 25 calls a day, enough to refresh market data
+# for 12 tickers. Larger universes refresh oldest-first across several days.
+AAPL
+MSFT
+NVDA
+WMT
+DDOG
+CRM

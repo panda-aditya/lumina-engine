@@ -36,6 +36,15 @@ Check, in order:
 
 If a figure disagrees with the 10-K, record the filing as a fixture (`python scripts/record_sec_fixtures.py TICKER`) and add a golden test in `tests/test_sec_parser.py`.
 
+**"Market data couldn't be refreshed (rate_limited)" in Data notes**
+The stored price is being served because today's Alpha Vantage budget (25 calls on the free tier, 2 per ticker) is used up. The note gives the price's date. Quotes refresh oldest-first on the next run. `GET /api/data/status` shows `alpha_vantage_calls_today`.
+
+**The data looks out of date**
+Check `GET /api/data/status`: `recent_runs` shows each ingestion job's last status and errors. Run `python -m jobs.ingest --force` to refresh everything now, or `python -m jobs.ingest AAPL --only sec --force` for one company. With `LUMINA_SCHEDULER=on`, stale data is refreshed by the daily job only; set `LUMINA_REFRESH_ON_REQUEST=on` to also refresh during requests.
+
+**"Database schema version … is newer than this code supports"**
+The store was created by a newer version of the backend. Update the code, or point `LUMINA_DB_PATH` at a new file. The store holds only fetched data, so deleting `backend/data/` and re-running `python -m jobs.ingest` is always safe.
+
 **A valuation request returns 422**
 The data can't support a valuation (no revenue, price or share count), or terminal growth is within 1 point of the company's WACC: lower terminal growth. Request-validation errors name the field.
 

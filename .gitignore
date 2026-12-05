@@ -55,3 +55,6 @@ desktop.ini
 coverage/
 dist/
 build/
+
+# --- Local data store (python -m jobs.ingest) ---
+backend/data/

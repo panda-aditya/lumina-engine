@@ -5,34 +5,28 @@ synthetic market data (no network).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
 import main
-from api_clients import AlphaVantageClient, SECEdgarClient
-from cache import TTLCache
+from data_service import ExternalData
+from demo_data import demo_financial_history, demo_market_snapshot
 from schemas import ValuationRequest
-from tests.conftest import APPLE, DATADOG, MICROSOFT, NVIDIA, WALMART, load_history, market_snapshot
+from tests.conftest import MARKET, MICROSOFT, NVIDIA, TICKERS, load_history, market_snapshot
 
-TICKERS = {"AAPL": APPLE, "MSFT": MICROSOFT, "DDOG": DATADOG, "WMT": WALMART, "NVDA": NVIDIA}
-# Synthetic but realistically scaled market data: (price, shares outstanding, beta).
-MARKET = {
-    "AAPL": (230.0, 14.7e9, 1.2),
-    "MSFT": (480.0, 7.43e9, 0.9),
-    "DDOG": (140.0, 3.5e8, 1.1),
-    "WMT": (100.0, 7.97e9, 0.6),
-    "NVDA": (180.0, 24.3e9, 1.8),
-}
+# MARKET is synthetic but realistically scaled: (price, shares outstanding, beta).
 
 
 @pytest.fixture
 def client(monkeypatch) -> TestClient:
-    def fake_load(ticker: str, cik: str) -> main.ExternalData:
+    def fake_load(ticker: str, cik: str) -> ExternalData:
         price, shares, beta = MARKET[ticker]
-        return main.ExternalData(load_history(cik), market_snapshot(price, shares, beta), 0.042, False)
+        return ExternalData(load_history(cik), market_snapshot(price, shares, beta), 0.042, False)
 
     monkeypatch.setattr(main, "load_external_data", fake_load)
-    monkeypatch.setattr(main._ticker_cik_client, "get_cik", lambda t: TICKERS.get(t.upper()))
+    monkeypatch.setattr(main, "resolve_cik", lambda t: TICKERS.get(t.upper()))
     return TestClient(main.app)
 
 
@@ -126,34 +120,12 @@ def test_s3_request_cannot_supply_api_keys() -> None:
     assert not hasattr(request, "alpha_vantage_key")
 
 
-def test_s3_demo_fallbacks_expire_quickly(monkeypatch) -> None:
-    calls = []
-
-    class FakeAlphaVantage:
-        def __init__(self, key):
-            pass
-
-        def get_market_snapshot(self, ticker):
-            calls.append(ticker)
-            return AlphaVantageClient.demo_market_snapshot(reason="rate_limited")
-
-    now = [0.0]
-    monkeypatch.setattr(main, "AlphaVantageClient", FakeAlphaVantage)
-    monkeypatch.setattr(main, "_market_cache", TTLCache(clock=lambda: now[0]))
-    main._load_market("MSFT")
-    main._load_market("MSFT")
-    assert len(calls) == 1  # absorbs a burst of slider changes
-    now[0] = main.FALLBACK_TTL + 1
-    main._load_market("MSFT")
-    assert len(calls) == 2  # ... but a failure doesn't stick for long
-
-
 def test_s4_upstream_errors_are_not_echoed(monkeypatch) -> None:
     def boom(ticker, cik):
         raise RuntimeError("https://www.alphavantage.co/query?apikey=SECRET123 exploded")
 
     monkeypatch.setattr(main, "load_external_data", boom)
-    monkeypatch.setattr(main._ticker_cik_client, "get_cik", lambda t: MICROSOFT)
+    monkeypatch.setattr(main, "resolve_cik", lambda t: MICROSOFT)
     response = TestClient(main.app).post("/api/valuation/MSFT", json={})
     assert response.status_code == 502
     assert "SECRET123" not in response.text and "exploded" not in response.text
@@ -176,7 +148,7 @@ def test_terminal_growth_too_close_to_wacc_is_422(client: TestClient, monkeypatc
     monkeypatch.setattr(
         main,
         "load_external_data",
-        lambda t, c: main.ExternalData(load_history(c), market_snapshot(100.0, 7.97e9, 0.3), 0.042, False),
+        lambda t, c: ExternalData(load_history(c), market_snapshot(100.0, 7.97e9, 0.3), 0.042, False),
     )
     response = client.post("/api/valuation/WMT", json={"terminal_growth": 0.05})
     assert response.status_code == 422
@@ -187,15 +159,15 @@ def test_mixed_demo_and_live_sources_switch_to_matched_demo(monkeypatch) -> None
     monkeypatch.setattr(
         main,
         "load_external_data",
-        lambda t, c: main.ExternalData(load_history(c), market_snapshot(1.0, 1.0, is_demo=True), 0.042, True),
+        lambda t, c: ExternalData(load_history(c), market_snapshot(1.0, 1.0, is_demo=True), 0.042, True),
     )
-    monkeypatch.setattr(main._ticker_cik_client, "get_cik", lambda t: MICROSOFT)
+    monkeypatch.setattr(main, "resolve_cik", lambda t: MICROSOFT)
     body = TestClient(main.app).post("/api/valuation/MSFT", json={}).json()
     demo = body["demo_mode"]
     assert demo["financials"] and demo["market_data"]
     assert demo["financials_reason"] == demo["market_data_reason"] == "no_api_key"
-    assert body["company_name"] == SECEdgarClient.demo_financial_history().company_name
-    assert body["company_current_price"] == AlphaVantageClient.demo_market_snapshot().price
+    assert body["company_name"] == demo_financial_history().company_name
+    assert body["company_current_price"] == demo_market_snapshot().price
 
 
 def test_share_count_after_a_split_uses_market_data(monkeypatch) -> None:
@@ -203,9 +175,9 @@ def test_share_count_after_a_split_uses_market_data(monkeypatch) -> None:
     monkeypatch.setattr(
         main,
         "load_external_data",
-        lambda t, c: main.ExternalData(history, market_snapshot(18.0, history.diluted_shares * 10, 1.8), 0.042, False),
+        lambda t, c: ExternalData(history, market_snapshot(18.0, history.diluted_shares * 10, 1.8), 0.042, False),
     )
-    monkeypatch.setattr(main._ticker_cik_client, "get_cik", lambda t: NVIDIA)
+    monkeypatch.setattr(main, "resolve_cik", lambda t: NVIDIA)
     body = TestClient(main.app).post("/api/valuation/NVDA", json={}).json()
     assert body["pipeline"]["shares_source"] == "market_data"
     assert body["pipeline"]["diluted_shares"] == pytest.approx(history.diluted_shares * 10)
@@ -213,7 +185,65 @@ def test_share_count_after_a_split_uses_market_data(monkeypatch) -> None:
 
 
 def test_config_reports_booleans_only(monkeypatch) -> None:
-    monkeypatch.setattr(main, "ALPHA_VANTAGE_API_KEY", "SECRET123")
+    monkeypatch.setattr(main, "settings", replace(main.settings, alpha_vantage_api_key="SECRET123", fred_api_key=""))
     response = TestClient(main.app).get("/api/config")
-    assert response.json() == {"alpha_vantage_configured": True, "fred_configured": bool(main.FRED_API_KEY)}
+    assert response.json() == {"alpha_vantage_configured": True, "fred_configured": False}
     assert "SECRET123" not in response.text
+    assert "SECRET123" not in response.text
+
+
+# --- Phase 1: the request path reads from the store -------------------------
+
+
+@pytest.fixture
+def stored_service(monkeypatch, repo, providers, clock):
+    """main's data service over a store the ingestion job has populated."""
+    from data_service import DataService
+    from jobs.ingest import run_ingestion
+
+    run_ingestion(repo, providers, list(TICKERS), now=clock)
+    service = DataService(repo, providers, refresh_on_request=False, now=clock, clock=clock.monotonic)
+    monkeypatch.setattr(main, "_data_service", service)
+    providers.sec.calls.clear()
+    providers.market.calls.clear()
+    providers.fred.calls.clear()
+    return service
+
+
+def test_requests_make_no_vendor_calls_and_are_fast(stored_service, providers) -> None:
+    import statistics
+    import time
+
+    client = TestClient(main.app)
+    timings = []
+    for i in range(40):
+        ticker = list(TICKERS)[i % len(TICKERS)]
+        start = time.perf_counter()
+        response = client.post(f"/api/valuation/{ticker}", json={"terminal_growth": 0.02 + (i % 3) * 0.002})
+        timings.append(time.perf_counter() - start)
+        assert response.status_code == 200
+        assert not response.json()["demo_mode"]["market_data"]
+    assert providers.total_calls() == 0
+    assert statistics.median(timings) < 0.05  # Phase 1 exit criterion: p50 < 50 ms
+
+
+def test_stored_valuation_matches_the_direct_one(stored_service) -> None:
+    from valuation_service import build_valuation
+
+    body = TestClient(main.app).post("/api/valuation/AAPL", json={}).json()
+    price, shares, beta = MARKET["AAPL"]
+    direct = build_valuation(
+        "AAPL", load_history(TICKERS["AAPL"]), market_snapshot(price, shares, beta), 0.0421, False, ValuationRequest()
+    )
+    assert body["wacc"]["risk_free_rate"] == pytest.approx(0.0421)  # latest stored DGS10 (4.21%)
+    assert body["base_case_value_per_share"] == pytest.approx(direct.base_case_value_per_share, rel=1e-12)
+    assert body["fan_chart"] == [p.model_dump() for p in direct.fan_chart]
+
+
+def test_data_status_reports_the_store(stored_service) -> None:
+    body = TestClient(main.app).get("/api/data/status").json()
+    assert body["counts"]["companies"] == len(TICKERS)
+    assert body["counts"]["market_snapshots"] == len(TICKERS)
+    assert body["risk_free_rate_date"] == "2026-12-03"
+    assert {run["job"] for run in body["recent_runs"]} == {"ticker_map", "sec", "market", "macro"}
+    assert all(run["status"] == "ok" for run in body["recent_runs"])

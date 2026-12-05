@@ -4,16 +4,19 @@
 
 ```mermaid
 flowchart LR
+    subgraph Jobs["Ingestion (python -m jobs.ingest, cron or LUMINA_SCHEDULER)"]
+        SEC["SEC EDGAR: ticker map + companyfacts"]
+        AV["Alpha Vantage: GLOBAL_QUOTE + OVERVIEW"]
+        FRED["FRED: DGS10"]
+    end
+    Jobs --> Store[("Point-in-time store (SQLite)")]
     UI["Dashboard: ticker + sliders"] -- "POST, debounced 300 ms" --> API["FastAPI: /api/valuation/{ticker}"]
     UI --> Preview["Instant preview from the last response's sensitivities"]
-    API --> Caches["Per-source TTL caches"]
-    Caches --> SEC["SEC EDGAR: companyfacts + CIK map"]
-    Caches --> AV["Alpha Vantage: GLOBAL_QUOTE + OVERVIEW"]
-    Caches --> FRED["FRED: DGS10"]
-    SEC --> Parser["sec_parser: annual periods, FCF items, balance sheet, shares"]
+    API --> DS["data_service: store first"]
+    DS --> Store
+    DS -. "only for data never stored" .-> Jobs
+    DS --> Parser["sec_parser: annual periods, FCF items, balance sheet, shares"]
     Parser --> Service["valuation_service"]
-    AV --> Service
-    FRED --> Service
     Service --> Engine["valuation_engine: vectorized annual DCF"]
     Engine --> MC["Monte Carlo: same DCF, 5,000 scenarios"]
     Engine --> Reverse["Reverse DCF + sensitivities"]
@@ -21,8 +24,8 @@ flowchart LR
 ```
 
 1. The dashboard sends `POST /api/valuation/{ticker}` with the current assumptions, 300 ms after the last slider move. The ticker itself is committed on Enter, not per keystroke.
-2. The backend resolves the CIK from SEC's `company_tickers.json` (cached 24 h) unless the request passes `cik`.
-3. **Data loading** (`main.py`). SEC financials, Alpha Vantage market data and the FRED risk-free rate are fetched in parallel. Each source has its own bounded TTL cache: filings for 6 h, prices for 5 min, the 10-year yield for 1 h. Demo fallbacks are kept for 30 s, so a transient failure doesn't stick. Concurrent requests for the same key share one fetch.
+2. The backend resolves the CIK from the stored copy of SEC's `company_tickers.json` unless the request passes `cik`.
+3. **Data loading** (`data_service.py`). Financials, market data and the risk-free rate are read from the point-in-time store (next section), so a request normally makes no vendor call. Data the store has never held (a ticker nobody has looked up yet) is fetched once and stored. Stale data is refreshed in the request only when `refresh_on_request` is on: the default without the scheduler. A failed refresh keeps serving the stored data and adds a data note; demo data is used only when nothing was ever stored. Failed attempts are retried after 30 s at the earliest, and parsed filings are cached in memory, so a warm request takes about 5 ms.
 4. **Parsing** (`sec_parser.py`). XBRL facts are keyed by *period end date*, not by the filing's fiscal year. Only ~365-day durations from 10-K filings count as annual, and the latest-filed value (a restatement) wins. Tag fallbacks are chosen per period; a missing tag stays missing (`None`), never zero. The parser also reads operating cash flow, capex (plus capitalized software), stock-based compensation, the latest balance sheet (cash + marketable securities, debt, minority interest) and the latest diluted share count, with a cover-page cross-check for stock splits.
 5. **Consistency guard** (`valuation_service.reconcile_sources`). If exactly one of financials and market data fell back to demo, both switch to the matched demo company. Real filings are never mixed with a fictional price or share count.
 6. **Company defaults** (`valuation_engine.py`):
@@ -40,22 +43,58 @@ flowchart LR
 10. **Reverse DCF.** Bisection finds the near-term growth that reproduces the price. A closed-form solve (value is linear in margin) finds the implied target margin.
 11. **Sensitivities.** Central finite differences of value per share with respect to each slider; the frontend uses them for its instant preview.
 
-A warm request (data cached) takes about 5 ms.
+A warm request (data in the store) takes about 5 ms.
+
+## Data store and ingestion
+
+`store/` is a SQLite database (`backend/data/lumina.db` by default). Every record carries the date it became public, so a backtest can ask "what was known on date D?" without leaking later information:
+
+| Table | Holds | Point-in-time key |
+|---|---|---|
+| `sec_facts` | The XBRL facts the parser reads, one row per fact per filing; a restatement adds a row | `filed` (filing date) |
+| `companies` | Name, when the facts were last fetched, latest filing date | |
+| `tickers` | SEC's ticker → CIK map | |
+| `market_snapshots` | Price, trading day, market cap, shares, beta; every fetch is kept | `fetched_at` |
+| `macro_observations` | FRED series (DGS10) | `available_at` = date + publication lag |
+| `provider_calls` | Alpha Vantage calls per day, so the 25-call budget survives restarts | |
+| `ingestion_runs` | Each job's start, end, status, counts and first errors | |
+
+`Repository.company_facts(cik, as_of=date)` rebuilds a `companyfacts` document from facts filed on or before that date, which the parser reads exactly like the original. A test checks that the round trip is exact for all five golden-file companies.
+
+`jobs/ingest.py` runs four jobs, each recorded in `ingestion_runs`:
+- `ticker_map`, daily;
+- `sec`: companyfacts for every universe ticker and every company already stored;
+- `market`: Alpha Vantage quotes, refreshed oldest-first until the daily budget is used;
+- `macro`: incremental FRED observations.
+
+Anything fetched recently is skipped. The tickers come from `universe.txt` plus every ticker already in the store. Run it from cron (`python -m jobs.ingest`), or set `LUMINA_SCHEDULER=on` to run it inside the API process daily at `LUMINA_INGEST_AT_UTC` and once at startup.
+
+`providers/` is the one interface to vendors. Each provider:
+- rate-limits its own calls (SEC: 10/s; FRED: 2/s; Alpha Vantage: 1/s plus the daily budget);
+- retries connection errors, 429s and 5xx responses with exponential backoff, honouring `Retry-After`;
+- raises `ProviderError` with a stable reason (`no_api_key`, `rate_limited`, `not_found`, `invalid_response`, `request_failed`) and a redacted message.
+
+Providers never fall back to demo data: that decision belongs to `data_service.py`.
 
 ## Module responsibilities
 
 | Module | Responsibility |
 |---|---|
+| `settings.py` | Configuration from the environment / `.env` |
 | `http_utils.py` | Redacts API keys from exception text and log records |
+| `providers/` | SEC, Alpha Vantage and FRED clients: rate limiting, retries, typed failures |
+| `store/` | Point-in-time SQLite store: schema migrations and the repository |
+| `jobs/ingest.py`, `jobs/scheduler.py` | Ingestion jobs and CLI; the optional in-process daily scheduler |
+| `data_service.py` | The request path's data policy: store first, write-through, refresh rules, demo fallback |
 | `sec_parser.py` | `companyfacts` JSON → `FinancialHistory` (annual series, balance sheet, shares, warnings) |
-| `api_clients.py` | SEC EDGAR, Alpha Vantage, FRED and ticker→CIK clients, each with a flagged demo fallback |
+| `models.py`, `demo_data.py` | `MarketSnapshot`; the flagged demo company |
 | `cache.py` | Bounded, thread-safe TTL cache with per-value TTLs and single-flight loading |
 | `financial_models.py` | CAPM, cost of debt, market debt weight, WACC (scalar and vectorized) |
 | `valuation_engine.py` | Growth/margin anchors, FCF profile, the vectorized DCF, exit-multiple cross-check, reverse-DCF solvers, sensitivities |
 | `monte_carlo.py` | Scenario sampling over the same `run_dcf` |
 | `valuation_service.py` | Pure orchestration: data + assumptions → `ValuationResponse` (no I/O; used directly by tests) |
 | `schemas.py` | Pydantic request/response models (mirrored in `frontend/types.ts`) |
-| `main.py` | FastAPI app, CORS, caching and parallel data loading, endpoints, error mapping |
+| `main.py` | FastAPI app, CORS, endpoints, error mapping, scheduler lifecycle |
 | `scripts/record_sec_fixtures.py` | Records trimmed `companyfacts` fixtures for the golden-file tests |
 
 ## Frontend state management

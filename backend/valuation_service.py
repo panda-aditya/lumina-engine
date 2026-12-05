@@ -3,7 +3,7 @@ valuation_service.py
 
 Turns fetched data (financial history, market snapshot, risk-free rate)
 plus a request's assumptions into a `ValuationResponse`. There is no I/O
-here: main.py fetches and caches the data, and tests drive this module
+here: data_service.py supplies the data, and tests drive this module
 directly with recorded SEC filings.
 """
 
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from api_clients import AlphaVantageClient, MarketSnapshot, SECEdgarClient
+from demo_data import demo_financial_history, demo_market_snapshot
 from financial_models import (
     DEFAULT_DEBT_WEIGHT,
     DEFAULT_EQUITY_RISK_PREMIUM,
@@ -23,6 +23,7 @@ from financial_models import (
     market_debt_weight,
     pre_tax_cost_of_debt,
 )
+from models import FinancialHistory, MarketSnapshot
 from monte_carlo import DiscountRateSpec, MonteCarloSimulator, UncertaintySpec, margin_uncertainty
 from schemas import (
     AppliedAssumptions,
@@ -42,7 +43,6 @@ from schemas import (
     ValuationResponse,
     WACCBreakdown,
 )
-from sec_parser import FinancialHistory
 from valuation_engine import (
     DEFAULT_EV_REVENUE_EXIT_MULTIPLE,
     CompanyInputs,
@@ -92,8 +92,8 @@ def reconcile_sources(financials: FinancialHistory, market: MarketSnapshot) -> t
         return financials, market
     reason = financials.demo_reason if financials.is_demo_data else market.demo_reason
     return (
-        SECEdgarClient.demo_financial_history(reason=reason or "fetch_failed"),
-        AlphaVantageClient.demo_market_snapshot(reason=reason or "no_api_key"),
+        demo_financial_history(reason=reason or "fetch_failed"),
+        demo_market_snapshot(reason=reason or "no_api_key"),
     )
 
 
@@ -163,6 +163,9 @@ def build_valuation(
     can't support one."""
     financials, market = reconcile_sources(financials, market)
     warnings = list(financials.warnings)
+    if market.stale_reason and not market.is_demo_data:
+        dated = f"from {market.price_as_of_date}" if market.price_as_of_date else "the last stored value"
+        warnings.append(f"Market data couldn't be refreshed ({market.stale_reason}); the price is {dated}.")
 
     if not financials.revenue or financials.revenue[-1] <= 0:
         raise ValuationInputError("No usable revenue data is available for this company.")

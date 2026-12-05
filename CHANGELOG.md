@@ -4,6 +4,32 @@ All notable changes to Lumina Engine are documented here. Pre-1.0 development (b
 
 ## [Unreleased]
 
+### Phase 1: point-in-time data platform
+
+- **Point-in-time store** (`store/`, SQLite). It holds:
+  - SEC facts, one row per fact per filing, stamped with the filing date, so a restatement adds a row instead of overwriting;
+  - market snapshots, every fetch kept;
+  - FRED observations, with the date each became public;
+  - the ticker map, Alpha Vantage call counts, and a log of ingestion runs.
+
+  `company_facts(cik, as_of=date)` rebuilds what was public on any date; a test checks the round trip is exact for all five golden-file companies.
+- **Provider layer** (`providers/`). SEC, Alpha Vantage and FRED clients with:
+  - per-provider rate limits;
+  - retries with exponential backoff that honour `Retry-After`;
+  - typed failures (`ProviderError` with a stable reason) and redacted messages.
+
+  Alpha Vantage calls count against a daily budget that persists across restarts.
+- **Ingestion jobs** (`python -m jobs.ingest`): ticker map, SEC filings, market quotes (oldest-first within the daily budget) and the 10-year yield. Recent data is skipped. Each run is recorded. An optional in-process daily scheduler (`LUMINA_SCHEDULER=on`) runs the jobs at 22:30 UTC and at startup. `universe.txt` lists the tickers to keep fresh; tickers and companies users look up are added automatically.
+- **Store-backed request path** (`data_service.py`):
+  - requests read from the store and make no vendor calls for data it holds, at about 5 ms each;
+  - data never stored is fetched once (write-through);
+  - stale data is refreshed in the request only without the scheduler (`LUMINA_REFRESH_ON_REQUEST`);
+  - a failed refresh serves the stored data with a data note, instead of switching to demo data;
+  - vendors without a key are never called.
+- `GET /api/data/status`: store counts, recent ingestion runs, today's Alpha Vantage calls, the next scheduled run.
+- Configuration moved to `settings.py`. `api_clients.py` replaced by `providers/`, `models.py` and `demo_data.py`.
+- Backend tests: 96 → 157. They now cover providers, the store, ingestion jobs and the data policy, plus an end-to-end check that store-backed requests make no vendor calls and keep p50 latency under 50 ms.
+
 ### Phase 0: base model fixes ([audit](docs/audit-and-sentiment-roadmap.md))
 
 **Data layer**

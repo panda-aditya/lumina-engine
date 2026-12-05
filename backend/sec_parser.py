@@ -120,6 +120,64 @@ MINORITY_INTEREST = ("MinorityInterest",)
 # average implies a stock split or a large issuance after that period.
 _SHARE_MISMATCH_BAND = (0.6, 1.67)
 
+COVER_PAGE_SHARES = "EntityCommonStockSharesOutstanding"  # dei namespace
+
+# Every us-gaap tag the parser reads. The data store and the test fixtures
+# keep only these (plus the dei cover-page share count), which cuts a
+# companyfacts document from several MB to a few hundred KB.
+PARSER_TAGS: frozenset[str] = frozenset(
+    tag
+    for group in (
+        REVENUE_PRIMARY,
+        REVENUE_FALLBACK,
+        OPERATING_INCOME,
+        COST_OF_REVENUE,
+        SGA,
+        SELLING_AND_MARKETING,
+        GENERAL_AND_ADMIN,
+        RESEARCH_AND_DEVELOPMENT,
+        OPERATING_CASH_FLOW,
+        CAPEX,
+        CAPITALIZED_SOFTWARE,
+        STOCK_BASED_COMP,
+        DILUTED_SHARES,
+        BALANCE_SHEET_ANCHOR,
+        CASH,
+        SHORT_TERM_INVESTMENTS,
+        CASH_AND_SHORT_TERM_COMBINED,
+        LONG_TERM_INVESTMENTS,
+        *DEBT_TIERS,
+        SHORT_TERM_DEBT,
+        MINORITY_INTEREST,
+    )
+    for tag in group
+)
+
+
+def trim_company_facts(data: dict[str, Any], since: str | None = None) -> dict[str, Any]:
+    """Keeps only the facts the parser reads: PARSER_TAGS and the dei
+    cover-page share count, from 10-K/10-Q filings, for periods ending on or
+    after `since` (all periods if None). The result is still a valid
+    companyfacts document."""
+    out: dict[str, Any] = {"cik": data.get("cik"), "entityName": data.get("entityName"), "facts": {}}
+    wanted = {"us-gaap": PARSER_TAGS, "dei": frozenset({COVER_PAGE_SHARES})}
+    for namespace, tags in (data.get("facts") or {}).items():
+        if namespace not in wanted:
+            continue
+        for tag, body in tags.items():
+            if tag not in wanted[namespace]:
+                continue
+            units = {}
+            for unit, rows in (body.get("units") or {}).items():
+                kept = [
+                    r for r in rows if r.get("form") in PERIODIC_FORMS and (since is None or r.get("end", "") >= since)
+                ]
+                if kept:
+                    units[unit] = kept
+            if units:
+                out["facts"].setdefault(namespace, {})[tag] = {"units": units}
+    return out
+
 
 # --- Data classes ------------------------------------------------------------
 
@@ -369,7 +427,7 @@ def _latest_diluted_shares(facts: dict[str, Any]) -> tuple[float | None, str | N
 
 
 def _latest_cover_page_shares(facts: dict[str, Any]) -> tuple[float | None, str | None]:
-    rows = _rows(facts, "EntityCommonStockSharesOutstanding", unit="shares", namespace="dei")
+    rows = _rows(facts, COVER_PAGE_SHARES, unit="shares", namespace="dei")
     rows = [r for r in rows if r.get("val")]
     if not rows:
         return None, None

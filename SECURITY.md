@@ -22,3 +22,4 @@ This is a portfolio project without a dedicated security team, but if you find s
 - The backend's CORS policy is an explicit allowlist (`FRONTEND_ORIGINS`, `localhost:3000` by default). Set it deliberately, not to `*`, before any public deployment.
 - Each request runs a few thousand vectorized DCF scenarios (`n_trials` ≤ 20,000), which is cheap locally. Add rate limiting before exposing the API publicly.
 - Dependencies are audited in CI (`pip-audit`, `npm audit --omit=dev`).
+- The data store (`backend/data/`, gitignored) holds only public data fetched from SEC, Alpha Vantage and FRED. It never stores API keys.

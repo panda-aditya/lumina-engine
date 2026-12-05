@@ -23,10 +23,11 @@ The [roadmap](docs/audit-and-sentiment-roadmap.md) extends the model with market
 - **Full equity bridge.** Enterprise value + cash and marketable securities − debt − minority interest, ÷ diluted shares from the latest 10-K/10-Q, with a cross-check for stock splits.
 - **Company-specific discount rate.** Live 10-year Treasury yield, the company's beta and its actual market-value debt weight.
 - **Reverse DCF.** Market-implied near-term growth and target FCF margin, compared like for like with the company's own numbers.
-- **One vectorized DCF.** The base case, 5,000 Monte Carlo scenarios, the sensitivity grid and the reverse-DCF solvers all run through the same function. A warm request takes about 5 ms.
-- **Honest about its data.** Each source falls back to clearly flagged demo data, never mixed with live data; a **Data notes** card lists anything unusual found in the filings.
+- **One vectorized DCF.** The base case, 5,000 Monte Carlo scenarios, the sensitivity grid and the reverse-DCF solvers all run through the same function.
+- **Point-in-time data store.** Ingestion jobs (cron or a built-in daily scheduler) load SEC filings, quotes and Treasury yields into SQLite, each stamped with the date it became public, so a backtest can see exactly what was known on any past date. Requests read the store and make no vendor calls: about 5 ms each.
+- **Honest about its data.** A failed refresh keeps serving the stored data and says so. Demo data is used only when nothing was ever stored, is clearly flagged, and is never mixed with live data. A **Data notes** card lists anything unusual found in the filings.
 - **Interactive dashboard.** Sliders start at the company's own defaults; moves show an instant estimate from the backend's sensitivities, confirmed ~300 ms later.
-- **Tested.** 96 backend tests (golden files, a reference-loop DCF, regression tests for every audit finding) and 9 frontend unit tests, enforced in CI with linting and dependency audits.
+- **Tested.** 157 backend tests and 9 frontend unit tests, enforced in CI with linting and dependency audits. The backend tests include golden files, a reference-loop DCF, a regression test for every audit finding, and point-in-time store round trips.
 
 ## Demo
 
@@ -36,16 +37,17 @@ Screenshots go in `docs/screenshots/`; see [docs/screenshots/README.md](docs/scr
 
 ```mermaid
 flowchart LR
+    subgraph Jobs["Ingestion: cron or the built-in scheduler"]
+        SEC["SEC EDGAR"]
+        AV["Alpha Vantage"]
+        FRED["FRED"]
+    end
+    Jobs --> Store[("Point-in-time store")]
     UI["Dashboard: ticker + sliders"] -- "POST, debounced 300 ms" --> API["FastAPI: /api/valuation/{ticker}"]
     UI --> Preview["Instant preview from the response's sensitivities"]
-    API --> Caches["Per-source TTL caches"]
-    Caches --> SEC["SEC EDGAR: companyfacts + CIK map"]
-    Caches --> AV["Alpha Vantage: GLOBAL_QUOTE + OVERVIEW"]
-    Caches --> FRED["FRED: DGS10"]
-    SEC --> Parser["sec_parser"]
-    Parser --> Service["valuation_service"]
-    AV --> Service
-    FRED --> Service
+    API --> Data["data_service"]
+    Data --> Store
+    Data --> Service["valuation_service"]
     Service --> Engine["Vectorized annual FCF DCF"]
     Engine --> MC["Monte Carlo"]
     Engine --> Reverse["Reverse DCF + sensitivities"]
@@ -58,7 +60,7 @@ Data flow, the math step by step, and module responsibilities: [docs/architectur
 
 | Category | Choices |
 |---|---|
-| Backend | Python 3.11+, FastAPI, Pydantic v2, NumPy, Uvicorn, requests, python-dotenv |
+| Backend | Python 3.11+, FastAPI, Pydantic v2, NumPy, SQLite, Uvicorn, requests, python-dotenv |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, SWR, Framer Motion |
 | External APIs | SEC EDGAR (`companyfacts`, ticker→CIK map), Alpha Vantage (`GLOBAL_QUOTE`, `OVERVIEW`), FRED (`DGS10`) |
 | Quality | pytest, ruff, pip-audit, Vitest, ESLint, npm audit, GitHub Actions |
@@ -68,14 +70,20 @@ Data flow, the math step by step, and module responsibilities: [docs/architectur
 ```
 lumina-engine/
 ├── backend/
-│   ├── main.py                 # FastAPI app: config, caching, parallel data loading, endpoints
+│   ├── main.py                 # FastAPI app: endpoints, error mapping, scheduler lifecycle
+│   ├── settings.py             # Configuration from the environment / .env
 │   ├── schemas.py              # Pydantic request/response models
+│   ├── data_service.py         # Request-path data: store first, write-through, demo fallback
+│   ├── providers/              # SEC, Alpha Vantage, FRED: rate limits, retries, typed errors
+│   ├── store/                  # Point-in-time SQLite store (schema + repository)
+│   ├── jobs/                   # Ingestion jobs + CLI (python -m jobs.ingest), daily scheduler
+│   ├── universe.txt            # Tickers the ingestion job keeps fresh
 │   ├── valuation_service.py    # Pure orchestration: data + assumptions -> response
 │   ├── valuation_engine.py     # Anchors, FCF, vectorized DCF, reverse DCF, sensitivities
 │   ├── monte_carlo.py          # Scenario sampling over the same DCF
 │   ├── financial_models.py     # CAPM, cost of debt, WACC
 │   ├── sec_parser.py           # companyfacts JSON -> FinancialHistory
-│   ├── api_clients.py          # SEC, Alpha Vantage, FRED, ticker->CIK clients + demo fallbacks
+│   ├── models.py, demo_data.py # MarketSnapshot; the flagged demo company
 │   ├── cache.py                # Bounded TTL cache with single-flight loading
 │   ├── http_utils.py           # API-key redaction for errors and logs
 │   ├── scripts/                # record_sec_fixtures.py (golden-file fixtures)
@@ -128,16 +136,27 @@ API keys live **server-side only**, in `backend/.env` (gitignored). The frontend
 | `FRED_API_KEY` | No, falls back to a 4.2% placeholder | Free |
 | `SEC_USER_AGENT` | Recommended | SEC asks for a real contact string, e.g. `Lumina-Engine you@example.com` |
 | `FRONTEND_ORIGINS` | No | Comma-separated CORS allowlist; default `http://localhost:3000` |
+| `LUMINA_SCHEDULER` | No | `on` runs the daily ingestion job inside the API process; default `off` |
+| `LUMINA_DB_PATH` | No | The SQLite store; default `backend/data/lumina.db` |
+
+More options (ingestion time, request-time refreshes, the Alpha Vantage daily budget, the universe file) are documented in `backend/.env.example`.
 
 `GET /api/config` reports whether keys are configured (booleans only).
 
 ## Running
 
-Backend (from `backend/`, venv active):
+Fill the data store (from `backend/`, venv active). Optional: the API also fetches any data it doesn't have on first use.
+```bash
+python -m jobs.ingest
+```
+
+Backend:
 ```bash
 uvicorn main:app --reload --port 8000
 ```
-Health check: http://localhost:8000/api/health · API docs: http://localhost:8000/docs
+Health check: http://localhost:8000/api/health · Store status: http://localhost:8000/api/data/status · API docs: http://localhost:8000/docs
+
+To keep the store fresh, set `LUMINA_SCHEDULER=on`, or run `python -m jobs.ingest` daily from cron.
 
 Frontend (from `frontend/`):
 ```bash
@@ -161,6 +180,7 @@ Full guide: [docs/usage.md](docs/usage.md).
 |---|---|---|
 | GET | `/api/health` | Liveness check |
 | GET | `/api/config` | Whether server-side keys are configured |
+| GET | `/api/data/status` | What the data store holds; recent ingestion runs |
 | POST | `/api/valuation/{ticker}` | Runs the valuation |
 
 Request and response reference: [docs/api.md](docs/api.md).
@@ -182,7 +202,8 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - parser golden values against 10-K figures;
 - the DCF against a plain reference loop;
 - the equity bridge, solvers, sensitivities and Monte Carlo calibration;
-- key redaction, the cache, and the full HTTP path for five companies.
+- providers (retries, quotas, typed failures), the store (exact round trips, as-of reads), ingestion jobs and the request path's data policy;
+- key redaction, and the full HTTP path for five companies, including a check that store-backed requests make no vendor calls and stay under 50 ms.
 
 ## Design decisions
 
@@ -192,18 +213,19 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - **Real filings are never mixed with demo data.** If only one of financials and market data is live, both switch to the demo company.
 - **Reverse DCF compares like with like.** It solves for near-term growth and target margin, the same quantities as the sliders and the company's history, rather than a perpetual growth rate that would look low for every growth company.
 - **One DCF implementation.** A single vectorized function serves the base case, Monte Carlo, the grid and the solvers, so they can't drift apart, and a request is fast enough for live sliders.
+- **Vendors are called by jobs, not requests.** Requests read a store that ingestion keeps fresh. That keeps requests fast and within the free Alpha Vantage quota, and stops one failed call from affecting other users. Every stored record is stamped with the date it became public, so the evaluation harness (roadmap Phase 2) can backtest without look-ahead.
 
 ## Limitations
 
 - Built for operating companies; not designed for banks, insurers or REITs.
 - No explicit buyback or dilution forecast: today's diluted share count is held flat.
 - Operating leases aren't in the equity bridge yet (finance leases are, where tagged with debt), and the exit-multiple cross-check uses a generic 6× EV/Revenue.
-- Alpha Vantage's free tier gives the latest daily close, not intraday prices, and allows 25 calls a day.
+- Alpha Vantage's free tier gives the latest daily close, not intraday prices, and allows 25 calls a day (12 tickers' quotes); larger universes refresh oldest-first over several days.
 - Nothing yet measures whether the forecasts are accurate. That is Phase 2 of the [roadmap](docs/audit-and-sentiment-roadmap.md).
 
 ## Roadmap
 
-[docs/audit-and-sentiment-roadmap.md](docs/audit-and-sentiment-roadmap.md): a point-in-time data platform, an evaluation harness, sentiment signals as inputs to the discount rate, the growth prior and the uncertainty, and a separately backtested return-prediction layer.
+[docs/audit-and-sentiment-roadmap.md](docs/audit-and-sentiment-roadmap.md). Phases 0 (base model) and 1 (point-in-time data platform) are done. Next: an evaluation harness, sentiment signals as inputs to the discount rate, the growth prior and the uncertainty, and a separately backtested return-prediction layer.
 
 ## Contributing
 

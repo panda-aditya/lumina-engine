@@ -17,7 +17,7 @@
 - Margin of safety: value per share vs. price.
 - The stock's current EV/Revenue next to the generic exit multiple.
 
-**Data notes.** Anything the backend found worth flagging in the filings: a truncated revenue history, a likely stock split, a missing tag, a clipped beta, or a generic margin default.
+**Data notes.** Anything the backend found worth flagging in the data: a truncated revenue history, a likely stock split, a missing tag, a clipped beta, a generic margin default, or a price that couldn't be refreshed (the stored price is used, with its date).
 
 **What the Market Is Pricing In.** The reverse DCF. It shows the near-term revenue growth today's price implies, next to the company's recent growth (the same kind of number), and the FCF margin the price implies, next to today's margin. If the price needs much faster growth than the company has been delivering, or a margin it has never reached, that tells you what the market is betting on.
 
