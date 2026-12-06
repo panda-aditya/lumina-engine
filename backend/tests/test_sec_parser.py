@@ -310,6 +310,20 @@ def test_cover_page_shares_used_after_a_split() -> None:
     assert any("split" in w for w in history.warnings)
 
 
+def test_an_old_cover_page_count_is_not_taken_for_a_split() -> None:
+    """Nike's last plain cover-page count is from 2015 (later ones are per
+    share class); it must not replace this year's diluted count."""
+    doc = _doc(Revenues=_three_year_revenue())
+    doc["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"] = {
+        "units": {"shares": [_row(1484.2, "2024-01-01", "2024-12-31", "2025-02-15", 2024)]}
+    }
+    stale = _row(855.4, None, "2015-07-17", "2015-07-23", 2015)
+    doc["facts"]["dei"] = {"EntityCommonStockSharesOutstanding": {"units": {"shares": [stale]}}}
+    history = parse_company_facts(doc)
+    assert (history.diluted_shares, history.shares_source) == (1484.2, "sec_diluted")
+    assert not any("split" in w for w in history.warnings)
+
+
 def test_no_revenue_returns_none() -> None:
     assert parse_company_facts({"facts": {}}) is None
 

@@ -564,7 +564,11 @@ def parse_company_facts(data: dict[str, Any], max_years: int = DEFAULT_MAX_HISTO
     diluted, diluted_as_of = _latest_diluted_shares(facts)
     cover, cover_as_of = _latest_cover_page_shares(facts)
     shares, shares_as_of, shares_source = diluted, diluted_as_of, "sec_diluted" if diluted else None
-    if diluted and cover:
+    # A filer with several share classes reports the cover-page count per
+    # class (dimensional, so not in companyfacts); its last plain count can
+    # be years old (Nike: 2015). Only a count newer than the diluted one can
+    # reveal a split since.
+    if diluted and cover and diluted_as_of and cover_as_of and cover_as_of > diluted_as_of:
         ratio = cover / diluted
         if not (_SHARE_MISMATCH_BAND[0] <= ratio <= _SHARE_MISMATCH_BAND[1]):
             shares, shares_as_of, shares_source = cover, cover_as_of, "sec_cover_page"
