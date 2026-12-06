@@ -47,6 +47,8 @@ logger = logging.getLogger("evaluation.universe")
 EVALUATION_DIR = Path(__file__).resolve().parent
 UNIVERSE_CSV = EVALUATION_DIR / "universe_2018.csv"
 SELECTION_JSON = EVALUATION_DIR / "universe_2018.json"
+HOLDOUT_CSV = EVALUATION_DIR / "universe_2018_holdout.csv"
+HOLDOUT_JSON = EVALUATION_DIR / "universe_2018_holdout.json"
 
 SELECTION_PERIOD = "CY2018"
 # The parser's revenue tags when the universe was drawn, fixed here so that
@@ -62,6 +64,10 @@ REVENUE_TAGS = (
 MIN_REVENUE = 1e9
 SAMPLE_SIZE = 300
 SEED = 2018
+# A second sample by the same rule, drawn after the main universe's confirm
+# half was used: new model changes are confirmed on it.
+HOLDOUT_SIZE = 150
+HOLDOUT_SEED = 2027
 
 US_STATES = frozenset(
     "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND "
@@ -168,8 +174,10 @@ def exclusion_reason(submissions: dict[str, Any]) -> str | None:
 
 
 def select_universe(
-    sec: SECSource, size: int = SAMPLE_SIZE, seed: int = SEED
+    sec: SECSource, size: int = SAMPLE_SIZE, seed: int = SEED, exclude: frozenset[str] = frozenset()
 ) -> tuple[list[UniverseMember], SelectionLog]:
+    """`exclude`: CIKs already used (the main universe, when drawing the
+    holdout), skipped without counting toward `size`."""
     log = SelectionLog(
         rule={
             "period": SELECTION_PERIOD,
@@ -178,9 +186,10 @@ def select_universe(
             "excluded_sic": [FINANCIAL_SIC.start, FINANCIAL_SIC.stop - 1],
             "sample_size": size,
             "seed": seed,
+            **({"excluded_ciks": len(exclude)} if exclude else {}),
         }
     )
-    frames = {}
+    frames: dict[str, Sequence[dict[str, Any]]] = {}
     for tag in REVENUE_TAGS:
         try:
             frames[tag] = sec.frame(tag, SELECTION_PERIOD)
@@ -196,6 +205,8 @@ def select_universe(
         if len(members) >= size:
             break
         candidate = candidates[int(index)]
+        if candidate.cik in exclude:
+            continue
         log.examined += 1
         if not located_in_us(candidate.loc):
             log.excluded["not_us"] += 1
@@ -270,14 +281,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="python -m evaluation.universe", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--force", action="store_true", help="Overwrite an existing universe file")
+    parser.add_argument(
+        "--holdout",
+        action="store_true",
+        help=f"Draw the holdout universe ({HOLDOUT_SIZE} companies, seed {HOLDOUT_SEED}, none from the main one)",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    if UNIVERSE_CSV.exists() and not args.force:
-        print(f"{UNIVERSE_CSV.name} already exists. The universe is fixed; pass --force to rebuild it.")
+    csv_path, json_path = (HOLDOUT_CSV, HOLDOUT_JSON) if args.holdout else (UNIVERSE_CSV, SELECTION_JSON)
+    if csv_path.exists() and not args.force:
+        print(f"{csv_path.name} already exists. The universe is fixed; pass --force to rebuild it.")
         return 1
-    members, log = select_universe(SECProvider(Settings.from_env().sec_user_agent))
-    write_universe(members, log, UNIVERSE_CSV, SELECTION_JSON)
+    sec = SECProvider(Settings.from_env().sec_user_agent)
+    if args.holdout:
+        main_ciks = frozenset(m.cik for m in load_universe())
+        members, log = select_universe(sec, HOLDOUT_SIZE, HOLDOUT_SEED, exclude=main_ciks)
+    else:
+        members, log = select_universe(sec)
+    write_universe(members, log, csv_path, json_path)
     print(json.dumps(log.as_dict(), indent=2))
     return 0
 

@@ -24,7 +24,14 @@ import { useState } from "react";
 import useSWR from "swr";
 import { motion } from "framer-motion";
 import Dashboard from "@/components/Dashboard";
-import { ApiError, fetchValuation } from "@/lib/api";
+import {
+  ApiError,
+  STATIC_MODE,
+  fetchSnapshotIndex,
+  fetchValuation,
+  loadVisitorKey,
+  saveVisitorKey,
+} from "@/lib/api";
 import { computeOptimisticPreview } from "@/lib/preview";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { AssumptionInputs } from "@/types";
@@ -34,6 +41,7 @@ const DEFAULT_ASSUMPTIONS: AssumptionInputs = {
   target_fcf_margin: null,
   terminal_growth: 0.025,
   treat_sbc_as_expense: true,
+  sentiment_mode: "apply",
 };
 
 const N_TRIALS = 5000;
@@ -45,18 +53,43 @@ function errorMessage(error: unknown): string | null {
 }
 
 export default function Home() {
-  const [ticker, setTicker] = useState("DDOG");
+  // The static site opens on its first snapshot; the app on DDOG.
+  const [chosenTicker, setTicker] = useState(STATIC_MODE ? "" : "DDOG");
+  const { data: snapshotIndex } = useSWR(STATIC_MODE ? "snapshot-index" : null, () => fetchSnapshotIndex());
+  const ticker = chosenTicker || snapshotIndex?.tickers[0] || "";
   const [assumptions, setAssumptions] = useState<AssumptionInputs>(DEFAULT_ASSUMPTIONS);
   const debouncedAssumptions = useDebouncedValue(assumptions, 300);
+  // A visitor's own market-data key, for when the backend has none (lib/api.ts).
+  // Read once on mount; on the server (static prerender) there is no storage.
+  const [visitorKey, setVisitorKey] = useState<string | null>(loadVisitorKey);
+
+  function handleVisitorKeyChange(key: string | null) {
+    saveVisitorKey(key);
+    setVisitorKey(key);
+  }
 
   const {
     data: confirmed,
     error,
     isValidating,
   } = useSWR(
-    ticker ? ["valuation", ticker, debouncedAssumptions] : null,
-    ([, t, a]: [string, string, AssumptionInputs]) => fetchValuation(t, { ...a, n_trials: N_TRIALS }),
-    { keepPreviousData: true, dedupingInterval: 0, revalidateOnFocus: false }
+    // In static mode only the market-signal mode selects a different snapshot.
+    ticker
+      ? [
+          "valuation",
+          ticker,
+          STATIC_MODE
+            ? {
+                ...DEFAULT_ASSUMPTIONS,
+                sentiment_mode: assumptions.sentiment_mode,
+              }
+            : debouncedAssumptions,
+          visitorKey,
+        ]
+      : null,
+    ([, t, a, key]: [string, string, AssumptionInputs, string | null]) =>
+      fetchValuation(t, { ...a, n_trials: N_TRIALS }, undefined, key),
+    { keepPreviousData: true, dedupingInterval: 0, revalidateOnFocus: false },
   );
 
   // A previous ticker's response stays on screen while the new one loads;
@@ -85,6 +118,8 @@ export default function Home() {
         isEstimate={preview?.isEstimate ?? false}
         isValidating={isValidating}
         error={errorMessage(error)}
+        visitorKey={visitorKey}
+        onVisitorKeyChange={handleVisitorKeyChange}
       />
     </motion.div>
   );

@@ -150,7 +150,7 @@ def compute_fcf_profile(
         op_income = history.operating_income[i]
         if cfo is not None and capex is not None:
             deduct_sbc = treat_sbc_as_expense and sbc is not None
-            fcf.append(cfo - capex - (sbc if deduct_sbc else 0.0))
+            fcf.append(cfo - capex - (sbc if deduct_sbc and sbc is not None else 0.0))
             bases.append("cfo_capex_sbc" if deduct_sbc else "cfo_capex")
         elif op_income is not None:
             fcf.append(op_income * (1 - tax_rate))

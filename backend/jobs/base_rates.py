@@ -32,8 +32,8 @@ import json
 import logging
 import sys
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -46,14 +46,17 @@ from base_rates import (
     growth_scale_features,
     margin_line_features,
     margin_scale_features,
+    market_multiple,
     size_bucket,
 )
 from evaluation.backtest import EXTREME_GROWTH, fiscal_year_of
+from jobs.sentiment_data import fetch_public_float, load_public_float
 from sec_parser import (
     _STRUCTURAL_BREAK_RATIO,
     CAPEX,
     DEFAULT_MAX_HISTORY_YEARS,
     OPERATING_CASH_FLOW,
+    PUBLIC_FLOAT_MAX_AGE_DAYS,
     REVENUE_FALLBACK,
     REVENUE_PRIMARY,
     STOCK_BASED_COMP,
@@ -235,6 +238,12 @@ class Observation:
     """The growth anchor (growth) or current FCF margin (margin)."""
     volatility: float
     outcome: float
+    cik: str = ""
+    end: str = ""
+    """The origin's fiscal year end."""
+    multiple: float | None = None
+    """The market multiple at the origin (`base_rates.market_multiple`),
+    when the 10-K reported a public float."""
 
 
 def history_years(years: dict[int, YearFacts], origin: int) -> list[int]:
@@ -268,7 +277,7 @@ def observations(panel: Panel) -> tuple[list[Observation], list[Observation]]:
     years later, against today's (measured the same way)."""
     growth: list[Observation] = []
     margin: list[Observation] = []
-    for years in panel.values():
+    for cik, years in panel.items():
         for origin, facts in years.items():
             if not facts.us or facts.revenue < MIN_REVENUE:
                 continue
@@ -284,6 +293,8 @@ def observations(panel: Panel) -> tuple[list[Observation], list[Observation]]:
                         predictor=compute_growth_anchor(revenue),
                         volatility=compute_growth_volatility(revenue),
                         outcome=nxt.revenue / facts.revenue - 1,
+                        cik=cik,
+                        end=facts.end,
                     )
                 )
             current = _weighted_margin([years[y] for y in kept])
@@ -299,10 +310,31 @@ def observations(panel: Panel) -> tuple[list[Observation], list[Observation]]:
                         predictor=current,
                         volatility=compute_margin_volatility([years[y].margin for y in kept]),
                         outcome=future,
+                        cik=cik,
+                        end=facts.end,
                     )
                 )
     key = lambda o: (o.fiscal_year, o.revenue, o.predictor, o.outcome)
     return sorted(growth, key=key), sorted(margin, key=key)
+
+
+def public_float_at(rows: Sequence[tuple[str, float, str]], end: str) -> float | None:
+    """The public float reported with the fiscal year ending `end`, chosen
+    as `sec_parser` chooses it; `rows` are (as-of date, value, accession)
+    in date order."""
+    earliest = (date.fromisoformat(end) - timedelta(days=PUBLIC_FLOAT_MAX_AGE_DAYS)).isoformat()
+    hits = [val for day, val, _ in rows if earliest < day <= end]
+    return hits[-1] if hits else None
+
+
+def attach_multiples(
+    obs: Sequence[Observation], public_float: dict[str, list[tuple[str, float, str]]]
+) -> list[Observation]:
+    out = []
+    for o in obs:
+        pf = public_float_at(public_float.get(o.cik, ()), o.end)
+        out.append(replace(o, multiple=market_multiple(pf, o.revenue)) if pf else o)
+    return out
 
 
 # --- Fitting ---------------------------------------------------------------------------------
@@ -343,6 +375,21 @@ def _fit_scale(obs: Sequence[Observation], misses: np.ndarray, scale_features: A
     return tuple(float(c) for c in quantile_regression(x, np.abs(misses), 0.8))
 
 
+def _fit_market_lines(obs: Sequence[Observation]) -> tuple[tuple[float, float, float], ...] | None:
+    """Median growth lines on (1, anchor, market multiple) per size bucket,
+    from the observations with a multiple; None if a bucket has too few."""
+    with_multiple = [o for o in obs if o.multiple is not None]
+    lines = []
+    for bucket in range(len(SIZE_EDGES) + 1):
+        rows = [o for o in with_multiple if size_bucket(o.revenue) == bucket]
+        if len(rows) < MIN_BUCKET_OBSERVATIONS:
+            return None
+        x = np.array([(1.0, o.predictor, o.multiple) for o in rows])
+        coef = quantile_regression(x, np.array([o.outcome for o in rows]), 0.5)
+        lines.append((round(float(coef[0]), 6), round(float(coef[1]), 6), round(float(coef[2]), 6)))
+    return tuple(lines)
+
+
 def fit_table(growth: Sequence[Observation], margin: Sequence[Observation], as_of: int) -> BaseRateTable:
     """The table fitted on observations whose outcome was known by the end
     of fiscal year `as_of`."""
@@ -350,13 +397,19 @@ def fit_table(growth: Sequence[Observation], margin: Sequence[Observation], as_o
     m = [o for o in margin if o.outcome_year <= as_of]
     growth_lines, growth_misses = _fit_lines(g, lambda a: (1.0, a))
     margin_lines, margin_misses = _fit_lines(m, margin_line_features)
+    market_lines = _fit_market_lines(g)
     return BaseRateTable(
         as_of=as_of,
         growth=tuple((round(a, 6), round(b, 6)) for a, b in growth_lines),
         growth_scale=tuple(round(c, 6) for c in _fit_scale(g, growth_misses, growth_scale_features)),
         margin=tuple((round(a, 6), round(b, 6), round(c, 6)) for a, b, c in margin_lines),
         margin_scale=tuple(round(c, 6) for c in _fit_scale(m, margin_misses, margin_scale_features)),
-        observations={"growth": len(g), "margin": len(m)},
+        observations={
+            "growth": len(g),
+            "margin": len(m),
+            **({"growth_market": sum(o.multiple is not None for o in g)} if market_lines else {}),
+        },
+        growth_market=market_lines,
     )
 
 
@@ -376,8 +429,12 @@ class FitResult:
     counts: dict[str, int] = field(default_factory=dict)
 
 
-def fit_all(panel: Panel, last_year: int) -> FitResult:
+def fit_all(
+    panel: Panel, last_year: int, public_float: dict[str, list[tuple[str, float, str]]] | None = None
+) -> FitResult:
     growth, margin = observations(panel)
+    if public_float:
+        growth = attach_multiples(growth, public_float)
     tables = [fit_table(growth, margin, y) for y in range(FIRST_TABLE, last_year + 1)]
     return FitResult(
         tables=tables,
@@ -425,12 +482,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         sec = SECProvider(Settings.from_env().sec_user_agent)
         outcome = fetch_frames(sec, args.frames, range(FIRST_YEAR, last_frame + 1), refresh=args.refresh)
         logger.info("Frames: %s", outcome)
+        floats = fetch_public_float(sec, args.frames, range(FIRST_YEAR, last_frame + 1), refresh=args.refresh)
+        logger.info("Public float frames: %s", floats)
 
     panel = build_panel(load_frames(args.frames))
     if not panel:
         logger.error("No frames in %s; run with --fetch first", args.frames)
         return 1
-    result = fit_all(panel, last_year)
+    result = fit_all(panel, last_year, load_public_float(args.frames))
     write_base_rates(result, args.out, FIRST_YEAR, last_frame)
     latest = result.tables[-1]
     logger.info(

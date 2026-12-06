@@ -12,6 +12,7 @@
 import { motion } from "framer-motion";
 import { AssumptionInputs, ValuationResponse } from "@/types";
 import { PreviewResult, marginOfSafety } from "@/lib/preview";
+import { STATIC_MODE } from "@/lib/api";
 import Hero from "@/components/Hero";
 import ControlPanel from "@/components/ControlPanel";
 import MetricsGrid from "@/components/MetricsGrid";
@@ -20,6 +21,7 @@ import FanChart from "@/components/FanChart";
 import RevenueTrajectoryChart from "@/components/RevenueTrajectoryChart";
 import SensitivityHeatmap from "@/components/SensitivityHeatmap";
 import MarketExpectations from "@/components/MarketExpectations";
+import MarketSignals from "@/components/MarketSignals";
 import DataNotes from "@/components/DataNotes";
 
 interface DashboardProps {
@@ -33,6 +35,8 @@ interface DashboardProps {
   isEstimate: boolean;
   isValidating: boolean;
   error: string | null;
+  visitorKey: string | null;
+  onVisitorKeyChange: (key: string | null) => void;
 }
 
 export default function Dashboard({
@@ -46,6 +50,8 @@ export default function Dashboard({
   isEstimate,
   isValidating,
   error,
+  visitorKey,
+  onVisitorKeyChange,
 }: DashboardProps) {
   const headlineValue = preview?.baseCaseValuePerShare ?? confirmed?.base_case_value_per_share ?? 0;
   const fanChart = preview?.fanChart ?? confirmed?.fan_chart ?? [];
@@ -54,12 +60,7 @@ export default function Dashboard({
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Hero
-        confirmed={confirmed}
-        headlineValue={headlineValue}
-        marginOfSafety={safetyMargin}
-        isEstimate={isEstimate}
-      />
+      <Hero confirmed={confirmed} headlineValue={headlineValue} marginOfSafety={safetyMargin} isEstimate={isEstimate} />
 
       <main id="overview" className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_1fr]">
@@ -71,7 +72,9 @@ export default function Dashboard({
               onChange={onAssumptionsChange}
               onReset={onResetAssumptions}
               confirmed={confirmed}
-              isRecalculating={isValidating || isEstimate}
+              isRecalculating={isValidating || (isEstimate && !STATIC_MODE)}
+              visitorKey={visitorKey}
+              onVisitorKeyChange={onVisitorKeyChange}
             />
           </div>
 
@@ -108,8 +111,21 @@ export default function Dashboard({
                   expectations={confirmed.market_expectations}
                   metrics={confirmed.metrics}
                   assumptions={confirmed.assumptions}
-                  isEstimate={isEstimate}
+                  isEstimate={isEstimate && !STATIC_MODE}
                 />
+                <div id="signals">
+                  <MarketSignals
+                    signals={confirmed.market_signals}
+                    mode={assumptions.sentiment_mode ?? "apply"}
+                    onModeChange={(mode) =>
+                      onAssumptionsChange({
+                        ...assumptions,
+                        sentiment_mode: mode,
+                      })
+                    }
+                    growthIsUserSet={assumptions.near_term_growth !== null}
+                  />
+                </div>
                 <div id="trajectory">
                   <RevenueTrajectoryChart
                     trajectory={confirmed.trajectory}

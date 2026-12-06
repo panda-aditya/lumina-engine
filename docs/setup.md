@@ -4,7 +4,7 @@
 - Python 3.11+ (verified against 3.12)
 - Node.js 22+ (20.19+ also works)
 - Git
-- (Optional, for live data) free API keys: [Alpha Vantage](https://www.alphavantage.co/support/#api-key), [FRED](https://fred.stlouisfed.org/docs/api/api_key.html)
+- (Optional, for live prices) a free [Alpha Vantage](https://www.alphavantage.co/support/#api-key) key. SEC and FRED need no key; a [FRED key](https://fred.stlouisfed.org/docs/api/api_key.html) is optional.
 
 ## 1. Clone
 ```bash
@@ -31,19 +31,19 @@ python -m pip install --upgrade pip
 pip install -r requirements-dev.txt   # runtime + test/lint tools; production needs only requirements.txt
 copy .env.example .env             # macOS/Linux: cp .env.example .env
 ```
-Edit `.env` and add your real keys (optional: without them, SEC filings are still fetched live, but valuations use the demo company until market data is available).
+Edit `.env` and add your Alpha Vantage key (optional). Without it, SEC filings and FRED rates are still fetched live, and the dashboard asks each visitor for their own free key. Until one is given, valuations use the demo company.
 
 Verify:
 ```powershell
 pytest
 ```
-Expect `199 passed`. The tests use recorded SEC filings, so they need no network or keys.
+Expect `214 passed`. The tests use recorded SEC filings, so they need no network or keys. CI also runs `ruff check .`, `ruff format --check .` and `mypy .`.
 
 Fill the data store (optional: the API also fetches any data it doesn't have on first use):
 ```powershell
 python -m jobs.ingest
 ```
-This fetches SEC's ticker map and filings, Alpha Vantage quotes and the FRED 10-year yield for the tickers in `universe.txt`, into `backend/data/lumina.db`. Running it again skips anything fetched recently. Without keys, the market and macro steps are skipped.
+This fetches SEC's ticker map and filings, Alpha Vantage quotes, and the FRED 10-year yield and regime series (credit spread, VIX, yield curve) for the tickers in `universe.txt`, into `backend/data/lumina.db`. Running it again skips anything fetched recently. Without an Alpha Vantage key, the market step is skipped.
 
 Start the server:
 ```powershell
@@ -63,7 +63,21 @@ Refit the base rates (optional; about once a year, when a new fiscal year's fili
 ```powershell
 python -m jobs.base_rates --fetch --refresh
 ```
-This downloads SEC's XBRL frames into `backend/data/frames/` (about 15 MB) and rewrites `base_rates.json`, which the app reads for its default growth, margin and Monte Carlo spreads. The committed file works as it is. See [base-rates.md](base-rates.md).
+This downloads SEC's XBRL frames, the public float included, into `backend/data/frames/` (about 15 MB). It then rewrites `base_rates.json`, which the app reads for its default growth (with the market-multiple line), margin and Monte Carlo spreads. The committed file works as it is. See [base-rates.md](base-rates.md).
+
+Fetch the sentiment research data (optional; only to reproduce [sentiment.md](sentiment.md)):
+```powershell
+python -m jobs.sentiment_data                  # or --only float|insider|macro
+```
+This caches, under `backend/data/`:
+- the public float;
+- per-company monthly totals from SEC's quarterly insider-trade datasets (2009 onward, about 1 GB to download, a few MB kept);
+- the FRED regime series. The app doesn't need it: the daily ingestion stores the regime series it shows.
+
+Build the static-site snapshots (optional; only for the GitHub Pages build, see [deployment.md](deployment.md)):
+```powershell
+python -m scripts.build_snapshots AAPL MSFT    # or --demo, which needs no key
+```
 
 ## 3. Frontend
 In a second terminal:
@@ -78,7 +92,8 @@ Open http://localhost:3000. The first build needs internet access once to fetch 
 
 ## 4. Confirm it's wired up correctly
 - Enter a known ticker (e.g. `MSFT`, `DDOG`) and press Enter.
-- The data-source indicator should say demo mode if you left `backend/.env` blank, or live if you added real keys.
+- The data-source indicator should say demo mode if you left `backend/.env` blank, or live if you added a key. With no key, the control panel offers a field for one: a key entered there lasts until the tab closes.
+- The **Market Signals** card shows the market multiple's effect on default growth, and today's market regime.
 - The **Data notes** card lists anything unusual the backend found in the company's filings.
 - Drag a slider — the numbers should update within about 300ms.
 

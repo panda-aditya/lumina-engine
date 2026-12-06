@@ -7,21 +7,27 @@
 
 export interface ValuationRequest {
   cik?: string;
-  /** null = the company's recency-weighted historical growth. */
+  /** null = the median next-year growth of companies of the same size, recent growth and
+   * (with sentiment_mode "apply") market valuation. */
   near_term_growth: number | null;
-  /** null = the company's current FCF margin (or a generic 15% if it has none). */
+  /** null = the company's current FCF margin, or, if it isn't FCF-positive, the median
+   * margin five years later for companies like it. */
   target_fcf_margin: number | null;
   terminal_growth: number;
   /** null = 5, 7 or 10 years depending on growth. */
   projection_years?: number | null;
   treat_sbc_as_expense: boolean;
   n_trials?: number;
+  /** "apply": the market multiple informs the default growth; "inform": shown only. */
+  sentiment_mode?: SentimentMode;
 }
+
+export type SentimentMode = "apply" | "inform";
 
 /** The part of the request the ControlPanel controls. */
 export type AssumptionInputs = Pick<
   ValuationRequest,
-  "near_term_growth" | "target_fcf_margin" | "terminal_growth" | "treat_sbc_as_expense"
+  "near_term_growth" | "target_fcf_margin" | "terminal_growth" | "treat_sbc_as_expense" | "sentiment_mode"
 >;
 
 export type AssumptionSource = "user" | "base_rate" | "current" | "adaptive" | "default";
@@ -159,6 +165,29 @@ export interface Sensitivities {
   terminal_growth: number;
 }
 
+export interface RegimeReading {
+  series: string;
+  label: string;
+  unit: string;
+  value: number;
+  as_of: string;
+  /** Share of trading days since 2009 with a lower value (0-1). */
+  percentile: number | null;
+  reading: string;
+}
+
+export interface MarketSignals {
+  mode: SentimentMode;
+  public_float: number | null;
+  public_float_as_of: string | null;
+  float_to_revenue: number | null;
+  growth_without_market: number;
+  growth_with_market: number | null;
+  applied: boolean;
+  /** Context only: these didn't improve forecasts, so they change nothing. */
+  regime: RegimeReading[];
+}
+
 export interface ValuationResponse {
   ticker: string;
   company_name: string | null;
@@ -180,5 +209,6 @@ export interface ValuationResponse {
   trajectory: TrajectoryPoint[];
   sensitivity_grid: SensitivityPoint[];
   sensitivities: Sensitivities;
+  market_signals: MarketSignals;
   data_warnings: string[];
 }

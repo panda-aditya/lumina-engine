@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import main
-from base_rates import load_base_rates
+from base_rates import load_base_rates, market_multiple
 from data_service import ExternalData
 from demo_data import demo_financial_history, demo_market_snapshot
 from schemas import ValuationRequest
@@ -22,7 +22,7 @@ from tests.conftest import MARKET, MICROSOFT, NVIDIA, TICKERS, load_history, mar
 
 @pytest.fixture
 def client(monkeypatch) -> TestClient:
-    def fake_load(ticker: str, cik: str) -> ExternalData:
+    def fake_load(ticker: str, cik: str, market_key: str | None = None) -> ExternalData:
         price, shares, beta = MARKET[ticker]
         return ExternalData(load_history(cik), market_snapshot(price, shares, beta), 0.042, False)
 
@@ -54,11 +54,20 @@ def test_valuation_for_real_filings(client: TestClient, ticker: str) -> None:
     expected_ev = price * p["diluted_shares"] + p["total_debt"] + p["minority_interest"] - p["cash_and_investments"]
     assert body["cross_check"]["current_market_enterprise_value"] == pytest.approx(expected_ev)
 
-    # Defaults: the base rate for the company's size and recent growth, and its own margin; both reported.
-    a, d = body["assumptions"], body["company_defaults"]
+    # Defaults: the base rate for the company's size, recent growth and market multiple (its 10-K
+    # reports a public float), and its own margin; all reported.
+    a, d, signals = body["assumptions"], body["company_defaults"], body["market_signals"]
     revenue = body["historical_financials"]["revenue"][-1]
+    table = load_base_rates().latest()
+    multiple = market_multiple(signals["public_float"], revenue)
+    assert multiple is not None and signals["applied"] and signals["mode"] == "apply"
+    assert signals["float_to_revenue"] == pytest.approx(signals["public_float"] / revenue, rel=1e-3)
     assert d["near_term_growth"] == pytest.approx(
-        load_base_rates().latest().expected_growth(body["metrics"]["growth_anchor"], revenue)
+        table.expected_growth(body["metrics"]["growth_anchor"], revenue, multiple)
+    )
+    assert signals["growth_with_market"] == pytest.approx(d["near_term_growth"])
+    assert signals["growth_without_market"] == pytest.approx(
+        table.expected_growth(body["metrics"]["growth_anchor"], revenue)
     )
     assert a["near_term_growth"] == pytest.approx(d["near_term_growth"])
     assert a["near_term_growth_source"] == "base_rate"
@@ -81,11 +90,22 @@ def test_apple_golden_valuation(client: TestClient) -> None:
     # FY2024-26 free cash flow / revenue, from the 10-K cash flow statements.
     assert body["metrics"]["current_fcf_margin"] == pytest.approx(305_290 / 1_286_030, rel=1e-9)
     assert body["metrics"]["growth_anchor"] == pytest.approx(0.0960, abs=1e-4)
-    # The base rate for a company of Apple's size growing ~9.6% recently (base_rates.json, as of FY2025).
-    assert body["assumptions"]["near_term_growth"] == pytest.approx(0.0438, abs=1e-4)
+    # The base rate for a company of Apple's size growing ~9.6% recently and valued by the market at
+    # 7.6x revenue (public float $3.65T at 2026-03-27; base_rates.json, as of FY2025). Without the
+    # market multiple it would be 4.38%.
+    signals = body["market_signals"]
+    assert (signals["public_float"], signals["public_float_as_of"]) == (3_647_099_000_000, "2026-03-27")
+    assert signals["growth_without_market"] == pytest.approx(0.0438, abs=1e-4)
+    assert body["assumptions"]["near_term_growth"] == pytest.approx(0.0632, abs=1e-4)
     assert body["assumptions"]["projection_years"] == 5
     assert body["wacc"]["debt_weight"] == pytest.approx(80.111e9 / (80.111e9 + 230.0 * 14_720_306_000))
-    assert body["base_case_value_per_share"] == pytest.approx(106.77, abs=0.01)
+    assert body["base_case_value_per_share"] == pytest.approx(111.30, abs=0.01)
+
+    # In "inform" mode the market multiple is reported but changes nothing.
+    inform = client.post("/api/valuation/AAPL", json={"sentiment_mode": "inform"}).json()
+    assert inform["market_signals"]["applied"] is False
+    assert inform["assumptions"]["near_term_growth"] == pytest.approx(0.0438, abs=1e-4)
+    assert inform["base_case_value_per_share"] == pytest.approx(106.77, abs=0.01)
     assert body["market_expectations"]["implied_near_term_growth"] == pytest.approx(0.4403, abs=1e-4)
 
 
@@ -128,7 +148,7 @@ def test_s3_request_cannot_supply_api_keys() -> None:
 
 
 def test_s4_upstream_errors_are_not_echoed(monkeypatch) -> None:
-    def boom(ticker, cik):
+    def boom(ticker, cik, **_):
         raise RuntimeError("https://www.alphavantage.co/query?apikey=SECRET123 exploded")
 
     monkeypatch.setattr(main, "load_external_data", boom)
@@ -155,7 +175,7 @@ def test_terminal_growth_too_close_to_wacc_is_422(client: TestClient, monkeypatc
     monkeypatch.setattr(
         main,
         "load_external_data",
-        lambda t, c: ExternalData(load_history(c), market_snapshot(100.0, 7.97e9, 0.3), 0.042, False),
+        lambda t, c, **_: ExternalData(load_history(c), market_snapshot(100.0, 7.97e9, 0.3), 0.042, False),
     )
     response = client.post("/api/valuation/WMT", json={"terminal_growth": 0.05})
     assert response.status_code == 422
@@ -166,7 +186,7 @@ def test_mixed_demo_and_live_sources_switch_to_matched_demo(monkeypatch) -> None
     monkeypatch.setattr(
         main,
         "load_external_data",
-        lambda t, c: ExternalData(load_history(c), market_snapshot(1.0, 1.0, is_demo=True), 0.042, True),
+        lambda t, c, **_: ExternalData(load_history(c), market_snapshot(1.0, 1.0, is_demo=True), 0.042, True),
     )
     monkeypatch.setattr(main, "resolve_cik", lambda t: MICROSOFT)
     body = TestClient(main.app).post("/api/valuation/MSFT", json={}).json()
@@ -182,7 +202,7 @@ def test_share_count_after_a_split_uses_market_data(monkeypatch) -> None:
     monkeypatch.setattr(
         main,
         "load_external_data",
-        lambda t, c: ExternalData(history, market_snapshot(18.0, history.diluted_shares * 10, 1.8), 0.042, False),
+        lambda t, c, **_: ExternalData(history, market_snapshot(18.0, history.diluted_shares * 10, 1.8), 0.042, False),
     )
     monkeypatch.setattr(main, "resolve_cik", lambda t: NVIDIA)
     body = TestClient(main.app).post("/api/valuation/NVDA", json={}).json()

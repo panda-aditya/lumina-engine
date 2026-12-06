@@ -39,7 +39,8 @@ class ValuationRequest(BaseModel):
         le=1.5,
         description=(
             "Year-1 revenue growth; growth fades linearly to terminal growth by the last explicit year. "
-            "Default: a recency-weighted average of the company's reported YoY growth."
+            "Default: the median next-year growth of companies of the same size and recent growth (and, with "
+            "sentiment_mode 'apply', market valuation)."
         ),
     )
     target_fcf_margin: float | None = Field(
@@ -48,7 +49,8 @@ class ValuationRequest(BaseModel):
         le=0.8,
         description=(
             "Free cash flow margin reached in the last explicit year (the path starts at today's margin). "
-            "Default: the company's current FCF margin, or a generic 15% if it has none."
+            "Default: the company's current FCF margin, or, if it isn't FCF-positive, the median margin five "
+            "years later for companies of its size and margin."
         ),
     )
     terminal_growth: float = Field(0.025, ge=-0.01, le=0.05, description="Perpetual growth after the explicit window.")
@@ -59,6 +61,13 @@ class ValuationRequest(BaseModel):
         True, description="Deduct stock-based compensation from free cash flow (recommended)."
     )
     n_trials: int = Field(5000, ge=100, le=20_000, description="Monte Carlo trial count.")
+    sentiment_mode: Literal["apply", "inform"] = Field(
+        "apply",
+        description=(
+            "'apply': the market's valuation of the company (public float / revenue) informs the default "
+            "near-term growth, as tested out of sample. 'inform': market signals are reported but change nothing."
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -243,6 +252,35 @@ class Sensitivities(BaseModel):
     terminal_growth: float
 
 
+class RegimeReading(BaseModel):
+    series: str = Field(description="FRED series id.")
+    label: str
+    unit: str
+    value: float
+    as_of: str
+    percentile: float | None = Field(description="Share of trading days since 2009 with a lower value (0-1).")
+    reading: str = Field(description="Where today's value sits in that history, e.g. 'calm', 'normal', 'wide'.")
+
+
+class MarketSignals(BaseModel):
+    """What the market says, next to what the filings say."""
+
+    mode: Literal["apply", "inform"]
+    public_float: float | None = Field(
+        description="Market value of non-affiliate shares at the latest 10-K's second fiscal quarter (USD)."
+    )
+    public_float_as_of: str | None
+    float_to_revenue: float | None = Field(description="Public float / latest annual revenue.")
+    growth_without_market: float = Field(description="Base-rate near-term growth from size and recent growth alone.")
+    growth_with_market: float | None = Field(
+        description="The same, also conditioned on the market multiple (None without a public float)."
+    )
+    applied: bool = Field(description="True when the market multiple set the default near-term growth.")
+    regime: list[RegimeReading] = Field(
+        description="Market regime readings, for context only: they didn't improve forecasts, so change nothing."
+    )
+
+
 class ValuationResponse(BaseModel):
     ticker: str
     company_name: str | None
@@ -266,6 +304,7 @@ class ValuationResponse(BaseModel):
     trajectory: list[TrajectoryPoint]
     sensitivity_grid: list[SensitivityPoint]
     sensitivities: Sensitivities
+    market_signals: MarketSignals
     data_warnings: list[str]
 
 

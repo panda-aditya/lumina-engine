@@ -173,7 +173,7 @@ def test_end_to_end_over_the_fixtures(tmp_path: Path) -> None:
         r for r in records if r["quantity"] == "revenue_growth" and r["horizon"] == 1 and r["slice"] == "all"
     )
     assert overall["n"] == run.coverage["observations"]["revenue_growth_h1"]
-    assert set(overall["baselines"]) == {"last_year", "historical_cagr", "anchor_flat", "zero"}
+    assert set(overall["baselines"]) == {"base_rate_only", "last_year", "historical_cagr", "anchor_flat", "zero"}
     assert any(r["slice"] == "no longer listed" for r in records)
     assert "## Revenue growth" in render_summary(run, records)
 

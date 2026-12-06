@@ -1,0 +1,28 @@
+{
+  "rule": {
+    "period": "CY2018",
+    "min_revenue_usd": 1000000000.0,
+    "revenue_tags": [
+      "Revenues",
+      "RevenueFromContractWithCustomerExcludingAssessedTax",
+      "SalesRevenueNet",
+      "RevenueFromContractWithCustomerIncludingAssessedTax",
+      "SalesRevenueGoodsNet",
+      "SalesRevenueServicesNet"
+    ],
+    "excluded_sic": [
+      6000,
+      6799
+    ],
+    "sample_size": 150,
+    "seed": 2027,
+    "excluded_ciks": 300
+  },
+  "candidates": 1645,
+  "examined": 193,
+  "selected": 150,
+  "excluded": {
+    "financial": 23,
+    "not_us": 20
+  }
+}

@@ -322,6 +322,18 @@ class Repository:
             row["series_id"], row["date"], row["value"], row["available_at"], from_iso(row["fetched_at"])
         )
 
+    def observation_history(self, series_id: str, since: str) -> list[tuple[str, float]]:
+        """(date, value) pairs from `since` on, in date order."""
+        rows = (
+            self._connect()
+            .execute(
+                "SELECT date, value FROM macro_observations WHERE series_id = ? AND date >= ? ORDER BY date",
+                (series_id, since),
+            )
+            .fetchall()
+        )
+        return [(row["date"], row["value"]) for row in rows]
+
     def series_fetched_at(self, series_id: str) -> datetime | None:
         row = (
             self._connect()
@@ -362,7 +374,8 @@ class Repository:
                 "INSERT INTO ingestion_runs (job, started_at, status) VALUES (?, ?, 'running')",
                 (job, to_iso(started_at)),
             )
-            return int(cursor.lastrowid)
+            assert cursor.lastrowid is not None
+            return cursor.lastrowid
 
     def finish_run(
         self, run_id: int, finished_at: datetime, status: str, items_ok: int, items_failed: int, detail: str | None

@@ -22,7 +22,7 @@
 import { FormEvent, useState } from "react";
 import useSWR from "swr";
 import { motion } from "framer-motion";
-import { fetchConfigStatus } from "@/lib/api";
+import { STATIC_MODE, fetchConfigStatus, fetchSnapshotIndex } from "@/lib/api";
 import { resolveAssumptions } from "@/lib/preview";
 import { formatPercent } from "@/lib/format";
 import { AssumptionInputs, ValuationResponse } from "@/types";
@@ -35,6 +35,80 @@ interface ControlPanelProps {
   onReset: () => void;
   confirmed: ValuationResponse | null;
   isRecalculating: boolean;
+  visitorKey: string | null;
+  onVisitorKeyChange: (key: string | null) => void;
+}
+
+const KEY_PATTERN = /^[A-Za-z0-9]{8,64}$/;
+
+/** A visitor's own free Alpha Vantage key, offered only when the backend
+ * has none. Kept in this tab's sessionStorage and sent in a request
+ * header; the backend uses it for that request and never stores it. */
+function VisitorKeyField({
+  visitorKey,
+  onChange,
+}: {
+  visitorKey: string | null;
+  onChange: (key: string | null) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const valid = KEY_PATTERN.test(draft.trim());
+
+  if (visitorKey) {
+    return (
+      <div className="mt-2 flex items-center justify-between text-xs">
+        <span className="text-ink">Using your key for this tab</span>
+        <button type="button" className="text-muted underline hover:text-ink" onClick={() => onChange(null)}>
+          Forget it
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form
+      className="mt-2 flex flex-col gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onChange(draft.trim());
+        setDraft("");
+      }}
+    >
+      <label htmlFor="visitor-key" className="text-[11px] text-muted">
+        No market-data key on this server. Use your own free{" "}
+        <a
+          className="underline hover:text-ink"
+          href="https://www.alphavantage.co/support/#api-key"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Alpha Vantage key
+        </a>
+        :
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="visitor-key"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          className="font-data w-full rounded-md border border-border bg-surface px-2 py-1 text-xs text-ink"
+          placeholder="your key"
+        />
+        <button
+          type="submit"
+          disabled={!valid}
+          className="rounded-md bg-ink px-2 py-1 text-xs text-canvas disabled:opacity-40"
+        >
+          Use
+        </button>
+      </div>
+      <span className="text-[11px] leading-snug text-muted">
+        Kept only in this browser tab and sent for each valuation; the server never stores or logs it.
+      </span>
+    </form>
+  );
 }
 
 type SliderKey = "near_term_growth" | "target_fcf_margin" | "terminal_growth";
@@ -58,8 +132,12 @@ const SLIDERS: SliderConfig[] = [
     step: 0.005,
     helpText: "Next year's growth; fades linearly to terminal growth by the end of the forecast.",
     defaultCaption: (c) =>
-      `Default ${formatPercent(c.company_defaults.near_term_growth)}: typical next year for its size after ` +
-      `${formatPercent(c.metrics.growth_anchor)} recent growth`,
+      c.market_signals.applied && c.market_signals.float_to_revenue !== null
+        ? `Default ${formatPercent(c.company_defaults.near_term_growth)}: typical next year for its size, ` +
+          `${formatPercent(c.metrics.growth_anchor)} recent growth and ` +
+          `${c.market_signals.float_to_revenue.toFixed(1)}x market value / revenue`
+        : `Default ${formatPercent(c.company_defaults.near_term_growth)}: typical next year for its size after ` +
+          `${formatPercent(c.metrics.growth_anchor)} recent growth`,
   },
   {
     key: "target_fcf_margin",
@@ -88,7 +166,9 @@ function StatusDot({ configured }: { configured: boolean }) {
   return (
     <span
       className="h-1.5 w-1.5 rounded-full"
-      style={{ background: configured ? "var(--color-positive)" : "var(--color-muted)" }}
+      style={{
+        background: configured ? "var(--color-positive)" : "var(--color-muted)",
+      }}
     />
   );
 }
@@ -101,11 +181,14 @@ export default function ControlPanel({
   onReset,
   confirmed,
   isRecalculating,
+  visitorKey,
+  onVisitorKeyChange,
 }: ControlPanelProps) {
   const [draftTicker, setDraftTicker] = useState(ticker);
-  const { data: configStatus } = useSWR("config-status", () => fetchConfigStatus(), {
+  const { data: configStatus } = useSWR(STATIC_MODE ? null : "config-status", () => fetchConfigStatus(), {
     refreshInterval: 60_000,
   });
+  const { data: snapshotIndex } = useSWR(STATIC_MODE ? "snapshot-index" : null, () => fetchSnapshotIndex());
 
   const resolved = confirmed ? resolveAssumptions(values, confirmed) : null;
   const isCustomized =
@@ -170,29 +253,46 @@ export default function ControlPanel({
         <span className="text-[11px] text-muted">Press Enter to load. CIK resolves automatically.</span>
       </form>
 
-      <div className="mt-4 rounded-lg border border-border bg-canvas px-3 py-2.5">
-        <div className="text-[11px] font-medium uppercase tracking-wide text-muted">Backend data sources</div>
-        {configStatus ? (
-          <div className="mt-2 flex flex-col gap-1.5 text-xs">
-            <div className="flex items-center gap-2">
-              <StatusDot configured={configStatus.alpha_vantage_configured} />
-              <span className="text-ink">Alpha Vantage</span>
-              <span className="text-muted">{configStatus.alpha_vantage_configured ? "configured" : "not set"}</span>
+      {STATIC_MODE ? (
+        <div className="mt-4 rounded-lg border border-border bg-canvas px-3 py-2.5 text-[11px] leading-snug text-muted">
+          <div className="font-medium uppercase tracking-wide">Static snapshot</div>
+          <p className="mt-1">
+            Valued at default assumptions when this site was built
+            {snapshotIndex ? ` (${snapshotIndex.generated_at.slice(0, 10)})` : ""}; sliders are estimated in your
+            browser.
+            {snapshotIndex ? ` Tickers: ${snapshotIndex.tickers.join(", ")}.` : ""}
+          </p>
+        </div>
+      ) : (
+        <div className="mt-4 rounded-lg border border-border bg-canvas px-3 py-2.5">
+          <div className="text-[11px] font-medium uppercase tracking-wide text-muted">Backend data sources</div>
+          {configStatus ? (
+            <div className="mt-2 flex flex-col gap-1.5 text-xs">
+              <div className="flex items-center gap-2">
+                <StatusDot configured={configStatus.alpha_vantage_configured} />
+                <span className="text-ink">Alpha Vantage</span>
+                <span className="text-muted">{configStatus.alpha_vantage_configured ? "configured" : "not set"}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusDot configured />
+                <span className="text-ink">FRED</span>
+                <span className="text-muted">
+                  {configStatus.fred_configured ? "configured" : "public data, no key needed"}
+                </span>
+              </div>
+              {!configStatus.alpha_vantage_configured && (
+                <VisitorKeyField visitorKey={visitorKey} onChange={onVisitorKeyChange} />
+              )}
             </div>
-            <div className="flex items-center gap-2">
-              <StatusDot configured={configStatus.fred_configured} />
-              <span className="text-ink">FRED</span>
-              <span className="text-muted">{configStatus.fred_configured ? "configured" : "not set"}</span>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-2 text-xs text-muted">Checking…</div>
-        )}
-        <p className="mt-2 text-[11px] leading-snug text-muted">
-          Keys live in the backend&apos;s <code className="font-data">.env</code> file, not here — see{" "}
-          <code className="font-data">backend/.env.example</code>.
-        </p>
-      </div>
+          ) : (
+            <div className="mt-2 text-xs text-muted">Checking…</div>
+          )}
+          <p className="mt-2 text-[11px] leading-snug text-muted">
+            The server&apos;s own keys live in the backend&apos;s <code className="font-data">.env</code> file — see{" "}
+            <code className="font-data">backend/.env.example</code>.
+          </p>
+        </div>
+      )}
 
       <div className="mt-6 h-px w-full bg-border" />
 
@@ -203,8 +303,7 @@ export default function ControlPanel({
           {SLIDERS.map((slider) => {
             const value = resolved[slider.key];
             // Widen the range to include the company default, so it stays fixed while dragging.
-            const companyDefault =
-              slider.key === "terminal_growth" ? value : confirmed.company_defaults[slider.key];
+            const companyDefault = slider.key === "terminal_growth" ? value : confirmed.company_defaults[slider.key];
             const min = Math.min(slider.min, Math.floor(Math.min(companyDefault, value) * 100) / 100);
             const max = Math.max(slider.max, Math.ceil(Math.max(companyDefault, value) * 100) / 100);
             const fillPercent = ((value - min) / (max - min)) * 100;
@@ -228,7 +327,12 @@ export default function ControlPanel({
                   max={max}
                   step={slider.step}
                   value={value}
-                  onChange={(e) => onChange({ ...values, [slider.key]: parseFloat(e.target.value) })}
+                  onChange={(e) =>
+                    onChange({
+                      ...values,
+                      [slider.key]: parseFloat(e.target.value),
+                    })
+                  }
                   style={{ ["--slider-fill" as string]: `${fillPercent}%` }}
                   className="mt-3"
                   aria-label={slider.label}
@@ -249,8 +353,8 @@ export default function ControlPanel({
             <span>
               Count stock-based compensation as a cost
               <span className="mt-0.5 block text-[11px] leading-snug text-muted">
-                SBC is paid in dilution rather than cash; the model uses today&apos;s share count, so leaving it
-                out would count that cost nowhere.
+                SBC is paid in dilution rather than cash; the model uses today&apos;s share count, so leaving it out
+                would count that cost nowhere.
               </span>
             </span>
           </label>

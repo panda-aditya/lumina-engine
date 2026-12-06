@@ -30,6 +30,10 @@ pip-log.txt
 node_modules/
 .next/
 out/
+# Valuation snapshots for the static site, built by backend/scripts/build_snapshots.py
+frontend/public/snapshots/
+# Written by `next dev`
+frontend/AGENTS.md
 next-env.d.ts
 npm-debug.log*
 yarn-debug.log*

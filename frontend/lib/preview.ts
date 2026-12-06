@@ -34,10 +34,22 @@ export interface PreviewResult {
 
 const EPSILON = 1e-9;
 
+/** The default near-term growth under the requested market-signal mode.
+ * The response reports growth with and without the market multiple, so
+ * switching modes needs no round trip. */
+export function defaultGrowth(inputs: AssumptionInputs, confirmed: ValuationResponse): number {
+  const signals = confirmed.market_signals;
+  const mode = inputs.sentiment_mode ?? "apply";
+  if (!signals || mode === signals.mode) return confirmed.company_defaults.near_term_growth;
+  return mode === "apply" && signals.growth_with_market !== null
+    ? signals.growth_with_market
+    : signals.growth_without_market;
+}
+
 /** Slider values with unset (null) assumptions filled in from the company's defaults. */
 export function resolveAssumptions(inputs: AssumptionInputs, confirmed: ValuationResponse): ResolvedAssumptions {
   return {
-    near_term_growth: inputs.near_term_growth ?? confirmed.company_defaults.near_term_growth,
+    near_term_growth: inputs.near_term_growth ?? defaultGrowth(inputs, confirmed),
     target_fcf_margin: inputs.target_fcf_margin ?? confirmed.company_defaults.target_fcf_margin,
     terminal_growth: inputs.terminal_growth,
     treat_sbc_as_expense: inputs.treat_sbc_as_expense,
@@ -74,7 +86,10 @@ export function computeOptimisticPreview(confirmed: ValuationResponse, inputs: A
 
   return {
     baseCaseValuePerShare: confirmed.base_case_value_per_share + shift,
-    fanChart: confirmed.fan_chart.map((point) => ({ ...point, value_per_share: point.value_per_share + shift })),
+    fanChart: confirmed.fan_chart.map((point) => ({
+      ...point,
+      value_per_share: point.value_per_share + shift,
+    })),
     isEstimate: true,
   };
 }

@@ -2,6 +2,8 @@
 
 The [baseline evaluation](evaluation-baseline.md) found that the model's default growth did worse than assuming no growth at all, that its Monte Carlo band was too narrow, and that its generic 15% target margin was far too high for companies that aren't FCF-positive. This change replaces those defaults with **base rates**: what companies like this one actually did next, measured on every US SEC filer since 2009. It is the first part of Phase 4 of the [roadmap](audit-and-sentiment-roadmap.md) (the growth prior and the margin base rate), and the base that later sentiment channels have to improve on.
 
+> **Since then:** the growth line gained a third input, the market multiple (public float ÷ revenue). It cut errors further at every horizon, so the app's default growth now uses it. The figures in this report are for the base rates alone; they are reproduced as the "base rate alone" baseline in [sentiment.md](sentiment.md), which has the current results.
+
 **In short:**
 - **Default growth now beats every simple rule at every horizon.** Its 1-year mean absolute error fell from 15.5 to 13.4 points, against 13.9 for zero growth. The 3-year error fell from 10.7 to 8.3 (zero growth 9.5); the 5-year error from 7.4 to 6.0 (7.9).
 - **Fast growers are no longer badly over-forecast.** For companies growing 30% or more, the 1-year bias fell from +33.7 to +4.3 points.
@@ -160,7 +162,7 @@ Defaults for fast growers are much more conservative. On the recorded filings th
 | Apple | 9.6% | 9.6% → 4.4% | 119 → 107 |
 | Walmart | 5.0% | 5.0% → 3.5% | 28.0 → 26.8 |
 
-This is the trade-off a base rate makes. On average, a company growing 78% grew about 18% the next year, and the backtest shows the shrunk default is far more accurate across many companies. A company that really is an outlier, as NVIDIA was, gets marked down hard. The default isn't a view on any one company. The reverse DCF still shows the growth the price implies next to the company's recent growth, and the slider sets any other view. Information that can tell an outlier from the typical case (analyst revisions, sentiment) is exactly what Phase 4's channel B is meant to add on top of this prior, and it now has to beat it.
+This is the trade-off a base rate makes. On average, a company growing 78% grew about 18% the next year, and the backtest shows the shrunk default is far more accurate across many companies. A company that really is an outlier, as NVIDIA was, gets marked down hard. The default isn't a view on any one company. The reverse DCF still shows the growth the price implies next to the company's recent growth, and the slider sets any other view. Information that can tell an outlier from the typical case (analyst revisions, sentiment) is exactly what Phase 4's channel B is meant to add on top of this prior, and it now has to beat it. The market multiple did: NVIDIA's default rose from 18.0% to 21.4% ([sentiment.md](sentiment.md)).
 
 ## Limitations
 

@@ -101,6 +101,17 @@ class HttpProvider:
         self._sleep = sleep
 
     def get_json(self, url: str, params: Mapping[str, Any] | None = None) -> Any:
+        response = self._get(url, params)
+        try:
+            return response.json()
+        except ValueError:
+            raise ProviderError(INVALID_RESPONSE, f"{self.name}: response is not JSON") from None
+
+    def get_bytes(self, url: str, params: Mapping[str, Any] | None = None) -> bytes:
+        """The raw body (a CSV or zip file), with the same retries."""
+        return self._get(url, params).content
+
+    def _get(self, url: str, params: Mapping[str, Any] | None) -> requests.Response:
         last_failure = ""
         last_status: int | None = None
         for attempt in range(1, self._max_attempts + 1):
@@ -120,10 +131,7 @@ class HttpProvider:
                 elif status >= 400:
                     raise ProviderError(REQUEST_FAILED, f"{self.name}: HTTP {status}")
                 else:
-                    try:
-                        return response.json()
-                    except ValueError:
-                        raise ProviderError(INVALID_RESPONSE, f"{self.name}: response is not JSON") from None
+                    return response
             if attempt < self._max_attempts:
                 delay = retry_after if retry_after is not None else self._backoff * 2 ** (attempt - 1)
                 logger.info("%s: %s (attempt %d/%d), retrying", self.name, last_failure, attempt, self._max_attempts)

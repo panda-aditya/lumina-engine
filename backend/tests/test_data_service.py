@@ -58,7 +58,8 @@ def test_stale_data_is_refreshed_when_allowed(ingested, providers, clock) -> Non
     svc.load("AAPL", APPLE)
     assert providers.sec.calls == [APPLE]
     assert providers.market.calls == ["AAPL"]
-    assert providers.fred.calls == [("DGS10", "2026-11-23")]
+    # The risk-free rate and the market-regime series (fetched concurrently, so in any order).
+    assert sorted(providers.fred.calls) == sorted((s, "2026-11-23") for s in ("BAA10Y", "VIXCLS", "T10Y2Y", "DGS10"))
 
 
 def test_failed_refresh_keeps_real_data_and_says_so(ingested, providers, clock) -> None:

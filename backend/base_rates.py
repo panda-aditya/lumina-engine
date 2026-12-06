@@ -18,6 +18,14 @@ The tables are fitted by `jobs/base_rates.py` and stored in
 outcomes known by the end of that fiscal year, so the backtest can give a
 past forecast the table it would have had then. The app uses the latest.
 
+Market channel: when the company's public float is known, next year's
+growth also depends on how the market valued it (public float / revenue,
+`market_multiple`). Across all filers, adding it lowered the out-of-sample
+growth error in every year tested (docs/sentiment.md), so the tables carry
+a second growth line per size bucket with the multiple as an input. Its
+5-year margin and the market-regime series (credit spread, VIX, yield
+curve) did not help and aren't used.
+
 Each prediction is a median (half of similar companies did better, half
 worse). Each spread is a standard deviation: the 80th percentile of the
 absolute miss of that median, divided by 1.2816, so that a normal draw
@@ -42,6 +50,9 @@ SIZE_EDGES = (2.5e8, 1e9, 1e10)
 # The standard normal's 90th percentile: P10-P90 is +/- this many standard
 # deviations around the median.
 Z80 = 1.2815515655446004
+# The market multiple (log of public float / revenue) is clipped to about
+# 0.05x - 55x revenue, so a tiny float or tiny revenue can't dominate.
+MULTIPLE_CLIP = (-3.0, 4.0)
 # Floors on the spreads, so no company gets a near-certain draw.
 MIN_GROWTH_SD = 0.02
 MIN_MARGIN_SD = 0.01
@@ -55,6 +66,14 @@ def size_bucket(revenue: float) -> int:
 def log_size(revenue: float) -> float:
     """log10 of revenue in $B, clipped to [-1, 2] ($100M to $100B)."""
     return min(max(math.log10(max(revenue, 1.0) / 1e9), -1.0), 2.0)
+
+
+def market_multiple(public_float: float | None, revenue: float) -> float | None:
+    """log(public float / revenue), clipped to MULTIPLE_CLIP; None without
+    a public float."""
+    if not public_float or public_float <= 0 or revenue <= 0:
+        return None
+    return min(max(math.log(public_float / revenue), MULTIPLE_CLIP[0]), MULTIPLE_CLIP[1])
 
 
 def _dot(coef: Sequence[float], features: Sequence[float]) -> float:
@@ -99,10 +118,16 @@ class BaseRateTable:
     `margin_scale_features`."""
     observations: dict[str, int]
     """How many company-years each part was fitted on."""
+    growth_market: tuple[tuple[float, float, float], ...] | None = None
+    """Per size bucket: (intercept, anchor slope, multiple slope) of next
+    year's median growth when the market multiple is known."""
 
-    def expected_growth(self, anchor: float, revenue: float) -> float:
+    def expected_growth(self, anchor: float, revenue: float, multiple: float | None = None) -> float:
         """Median next-year revenue growth of companies with this growth
-        anchor and revenue."""
+        anchor and revenue (and market multiple, when given)."""
+        if multiple is not None and self.growth_market is not None:
+            intercept, slope, market = self.growth_market[size_bucket(revenue)]
+            return intercept + slope * anchor + market * multiple
         intercept, slope = self.growth[size_bucket(revenue)]
         return intercept + slope * anchor
 
@@ -127,6 +152,7 @@ class BaseRateTable:
             "margin": [list(row) for row in self.margin],
             "margin_scale": list(self.margin_scale),
             "observations": self.observations,
+            **({"growth_market": [list(row) for row in self.growth_market]} if self.growth_market else {}),
         }
 
     @classmethod
@@ -138,6 +164,11 @@ class BaseRateTable:
             margin=tuple((float(a), float(b), float(c)) for a, b, c in data["margin"]),
             margin_scale=tuple(float(c) for c in data["margin_scale"]),
             observations={str(k): int(v) for k, v in data["observations"].items()},
+            growth_market=(
+                tuple((float(a), float(b), float(c)) for a, b, c in data["growth_market"])
+                if data.get("growth_market")
+                else None
+            ),
         )
 
 

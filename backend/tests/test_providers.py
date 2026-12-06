@@ -20,6 +20,10 @@ class FakeResponse:
         self._text = text
         self.headers = headers or {}
 
+    @property
+    def content(self) -> bytes:
+        return self._body if isinstance(self._body, bytes) else b""
+
     def json(self) -> Any:
         if self._text:
             raise ValueError("not JSON")
@@ -200,9 +204,19 @@ def test_fred_skips_missing_days_and_sends_start() -> None:
     assert http.requests[0]["params"]["observation_start"] == "2026-11-01"
 
 
-def test_fred_without_key_makes_no_call() -> None:
-    http = FakeHttp()
+def test_fred_without_key_reads_the_public_csv() -> None:
+    csv = b"observation_date,DGS10\n2024-01-02,3.95\n2024-01-03,\n2024-01-04,.\n2024-01-05,4.05\n"
+    http = FakeHttp(FakeResponse(200, csv))
+    fred = FREDProvider("", http_get=http)
+    assert fred.configured
+    assert fred.observations("DGS10", start="2024-01-01") == [("2024-01-02", 3.95), ("2024-01-05", 4.05)]
+    assert http.requests[0]["url"] == FREDProvider.CSV_URL
+    assert http.requests[0]["params"] == {"id": "DGS10", "cosd": "2024-01-01"}
+    assert "api_key" not in http.requests[0]["params"]
+
+
+def test_fred_rejects_a_page_that_isnt_csv() -> None:
+    http = FakeHttp(FakeResponse(200, b"<!DOCTYPE html><html>challenge</html>"))
     with pytest.raises(ProviderError) as info:
         FREDProvider("", http_get=http).observations("DGS10")
-    assert info.value.reason == "no_api_key"
-    assert http.requests == []
+    assert info.value.reason == "invalid_response"

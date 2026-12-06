@@ -82,7 +82,7 @@ HORIZONS = (1, 2, 3, 4, 5)
 REPORTED_HORIZONS = (1, 3, 5)
 QUANTITIES = ("revenue_growth", "fcf_margin")
 BASELINES = {
-    "revenue_growth": ("last_year", "historical_cagr", "anchor_flat", "zero"),
+    "revenue_growth": ("base_rate_only", "last_year", "historical_cagr", "anchor_flat", "zero"),
     "fcf_margin": ("last_year",),
 }
 INTERVAL_ALPHA = 0.2  # P10-P90 is a central 80% interval
@@ -206,6 +206,10 @@ class Forecast:
     margin_sd: float
     growth: np.ndarray
     """(H,) base case: annualized revenue growth from the origin to each horizon."""
+    growth_base_rate_only: np.ndarray
+    """(H,) the same without the market multiple (equal to `growth` when
+    the company had no public float)."""
+    market_applied: bool
     margin: np.ndarray
     """(H,) base case: the FCF margin in each horizon's year."""
     growth_quantiles: np.ndarray
@@ -215,13 +219,17 @@ class Forecast:
 
 
 def forecast(
-    history: FinancialHistory, table: BaseRateTable, max_horizon: int = max(HORIZONS), n_trials: int = N_TRIALS
+    history: FinancialHistory,
+    table: BaseRateTable,
+    max_horizon: int = max(HORIZONS),
+    n_trials: int = N_TRIALS,
+    sentiment_mode: str = "apply",
 ) -> Forecast:
     """What the app would have shown for this history with default
     assumptions and this base-rate table (see valuation_service.build_valuation)."""
     revenue = history.revenue
     profile = compute_fcf_profile(history, treat_sbc_as_expense=TREAT_SBC_AS_EXPENSE)
-    defaults = model_defaults(revenue, profile, table)
+    defaults = model_defaults(revenue, profile, table, history.public_float, sentiment_mode)
     growth, target, years = defaults.near_term_growth, defaults.target_margin, defaults.projection_years
     start = profile.current_margin if profile.current_margin is not None else target
     if years < max_horizon:
@@ -235,6 +243,11 @@ def forecast(
         n_trials, growth, target, TERMINAL_GROWTH, uncertainty, seed=SEED
     )
     paths = run_dcf(company, draws.growth, draws.margin, draws.terminal, draws.wacc, years)
+    without_market = (
+        run_dcf(company, defaults.growth_without_market, target, TERMINAL_GROWTH, BACKTEST_WACC, years)
+        if defaults.market_applied
+        else base
+    )
 
     h = np.arange(1, max_horizon + 1, dtype=float)
 
@@ -250,6 +263,8 @@ def forecast(
         growth_sd=uncertainty.growth_sd,
         margin_sd=uncertainty.margin_sd,
         growth=annualized(base.revenue)[0],
+        growth_base_rate_only=annualized(without_market.revenue)[0],
+        market_applied=defaults.market_applied,
         margin=base.margins[0, :max_horizon],
         growth_quantiles=np.percentile(annualized(paths.revenue), [10, 50, 90], axis=0),
         margin_quantiles=np.percentile(paths.margins[:, :max_horizon], [10, 50, 90], axis=0),
@@ -271,6 +286,9 @@ class Observation:
     growth_anchor: float
     base_rate_margin: bool
     """Whether the model's target margin was the base rate (not FCF-positive)."""
+    market_applied: bool
+    """Whether the market multiple set the near-term growth (the 10-K
+    reported a public float)."""
     quantity: str
     """"revenue_growth" (annualized from the origin to the horizon) or
     "fcf_margin" (in the horizon's year)."""
@@ -280,6 +298,7 @@ class Observation:
     p10: float
     p50: float
     p90: float
+    base_rate_only: float | None = None
     last_year: float | None = None
     historical_cagr: float | None = None
     anchor_flat: float | None = None
@@ -313,7 +332,7 @@ def origin_observations(
     if not realized:
         return []
     fc = forecast(origin.history, base_rates.as_of(origin.fiscal_year - 1), max(horizons), n_trials)
-    common = {
+    common: dict[str, Any] = {
         "cik": member.cik,
         "company": member.name,
         "listed": bool(member.tickers),
@@ -322,6 +341,7 @@ def origin_observations(
         "origin_fy": origin.fiscal_year,
         "growth_anchor": fc.growth_anchor,
         "base_rate_margin": fc.base_rate_margin,
+        "market_applied": fc.market_applied,
     }
     historical_cagr = compute_historical_revenue_cagr(origin.history.revenue)
     out = []
@@ -337,6 +357,7 @@ def origin_observations(
                 p10=float(fc.growth_quantiles[0, k]),
                 p50=float(fc.growth_quantiles[1, k]),
                 p90=float(fc.growth_quantiles[2, k]),
+                base_rate_only=float(fc.growth_base_rate_only[k]),
                 last_year=origin.growth,
                 historical_cagr=historical_cagr,
                 anchor_flat=fc.growth_anchor,
@@ -492,6 +513,8 @@ def _slices(observations: Sequence[Observation]) -> Iterable[tuple[str, list[Obs
         yield f"origin FY{fy}", [o for o in observations if o.origin_fy == fy]
     yield "own margin target", [o for o in observations if not o.base_rate_margin]
     yield "base-rate margin target", [o for o in observations if o.base_rate_margin]
+    yield "market multiple applied", [o for o in observations if o.market_applied]
+    yield "no public float", [o for o in observations if not o.market_applied]
     yield "still listed", [o for o in observations if o.listed]
     yield "no longer listed", [o for o in observations if not o.listed]
 
@@ -562,6 +585,7 @@ def write_observations(observations: Iterable[Observation], path: Path) -> None:
 METHOD_NAMES = {
     "revenue_growth": {
         "model": "Model (app defaults)",
+        "base_rate_only": "Model without the market multiple",
         "last_year": "Last year's growth",
         "historical_cagr": "Historical CAGR",
         "anchor_flat": "Growth anchor, no fade",

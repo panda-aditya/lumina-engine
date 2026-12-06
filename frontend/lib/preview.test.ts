@@ -34,8 +34,34 @@ const confirmed = {
     target_fcf_margin_source: "current",
     projection_years: 7,
   },
-  sensitivities: { near_term_growth: 150, target_fcf_margin: 400, terminal_growth: 2000 },
+  sensitivities: {
+    near_term_growth: 150,
+    target_fcf_margin: 400,
+    terminal_growth: 2000,
+  },
 } as unknown as ValuationResponse;
+
+describe("defaultGrowth", () => {
+  const withSignals = {
+    ...confirmed,
+    market_signals: {
+      mode: "apply",
+      growth_with_market: 0.2,
+      growth_without_market: 0.12,
+      applied: true,
+    },
+  } as unknown as ValuationResponse;
+
+  it("keeps the confirmed default in the confirmed mode", () => {
+    expect(resolveAssumptions(DEFAULTS, withSignals).near_term_growth).toBe(0.2);
+  });
+
+  it("switches to the growth without the market multiple in inform mode, with no round trip", () => {
+    const inform: AssumptionInputs = { ...DEFAULTS, sentiment_mode: "inform" };
+    expect(resolveAssumptions(inform, withSignals).near_term_growth).toBe(0.12);
+    expect(computeOptimisticPreview(withSignals, inform).baseCaseValuePerShare).toBeCloseTo(100 - 150 * 0.08);
+  });
+});
 
 describe("computeOptimisticPreview", () => {
   it("is not an estimate when the sliders match the response's assumptions", () => {
@@ -53,7 +79,9 @@ describe("computeOptimisticPreview", () => {
     });
     expect(preview.isEstimate).toBe(true);
     expect(preview.baseCaseValuePerShare).toBeCloseTo(116.5, 10);
-    expect(preview.fanChart.map((p) => p.value_per_share)).toEqual([86.5, 116.5, 156.5].map((v) => expect.closeTo(v, 10)));
+    expect(preview.fanChart.map((p) => p.value_per_share)).toEqual(
+      [86.5, 116.5, 156.5].map((v) => expect.closeTo(v, 10)),
+    );
   });
 
   it("measures moves from the assumptions the response was computed with, not from the request", () => {
@@ -61,7 +89,11 @@ describe("computeOptimisticPreview", () => {
     // means the company default of 15%: a 10-point move down.
     const explicit = {
       ...confirmed,
-      assumptions: { ...confirmed.assumptions, target_fcf_margin: 0.25, target_fcf_margin_source: "user" },
+      assumptions: {
+        ...confirmed.assumptions,
+        target_fcf_margin: 0.25,
+        target_fcf_margin_source: "user",
+      },
     } as ValuationResponse;
     const preview = computeOptimisticPreview(explicit, DEFAULTS);
     expect(preview.isEstimate).toBe(true);
@@ -69,7 +101,10 @@ describe("computeOptimisticPreview", () => {
   });
 
   it("waits for the backend when the SBC treatment changes", () => {
-    const preview = computeOptimisticPreview(confirmed, { ...DEFAULTS, treat_sbc_as_expense: false });
+    const preview = computeOptimisticPreview(confirmed, {
+      ...DEFAULTS,
+      treat_sbc_as_expense: false,
+    });
     expect(preview.isEstimate).toBe(true);
     expect(preview.baseCaseValuePerShare).toBe(100);
   });

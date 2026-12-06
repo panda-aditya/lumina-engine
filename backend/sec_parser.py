@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A"})
@@ -129,6 +129,13 @@ MINORITY_INTEREST = ("MinorityInterest",)
 _SHARE_MISMATCH_BAND = (0.6, 1.67)
 
 COVER_PAGE_SHARES = "EntityCommonStockSharesOutstanding"  # dei namespace
+# The market value of shares held by non-affiliates, which a 10-K reports
+# as of the end of its second fiscal quarter (dei namespace): the market's
+# point-in-time valuation of the company (see base_rates.market_multiple).
+PUBLIC_FLOAT = "EntityPublicFloat"
+# A public float more than this many days before the latest fiscal year end
+# belongs to an earlier 10-K.
+PUBLIC_FLOAT_MAX_AGE_DAYS = 400
 
 # Every us-gaap tag the parser reads. The data store and the test fixtures
 # keep only these (plus the dei cover-page share count), which cuts a
@@ -164,11 +171,11 @@ PARSER_TAGS: frozenset[str] = frozenset(
 
 def trim_company_facts(data: dict[str, Any], since: str | None = None) -> dict[str, Any]:
     """Keeps only the facts the parser reads: PARSER_TAGS and the dei
-    cover-page share count, from 10-K/10-Q filings, for periods ending on or
+    cover-page share count and public float, from 10-K/10-Q filings, for periods ending on or
     after `since` (all periods if None). The result is still a valid
     companyfacts document."""
     out: dict[str, Any] = {"cik": data.get("cik"), "entityName": data.get("entityName"), "facts": {}}
-    wanted = {"us-gaap": PARSER_TAGS, "dei": frozenset({COVER_PAGE_SHARES})}
+    wanted = {"us-gaap": PARSER_TAGS, "dei": frozenset({COVER_PAGE_SHARES, PUBLIC_FLOAT})}
     for namespace, tags in (data.get("facts") or {}).items():
         if namespace not in wanted:
             continue
@@ -225,6 +232,9 @@ class FinancialHistory:
     """"sec_diluted" (weighted-average diluted shares from the latest
     10-K/10-Q) or "sec_cover_page" (dei:EntityCommonStockSharesOutstanding,
     used after a likely split or when no diluted count is reported)."""
+    public_float: float | None = None
+    """dei:EntityPublicFloat from the latest fiscal year's 10-K (USD)."""
+    public_float_as_of: str | None = None
     company_name: str | None = None
     warnings: list[str] = field(default_factory=list)
     demo_reason: str | None = None
@@ -443,6 +453,21 @@ def _latest_cover_page_shares(facts: dict[str, Any]) -> tuple[float | None, str 
     return float(latest["val"]), latest.get("end")
 
 
+def _public_float(facts: dict[str, Any], latest_end: str) -> tuple[float | None, str | None]:
+    """The public float reported with the latest fiscal year: the latest
+    value dated within PUBLIC_FLOAT_MAX_AGE_DAYS before its end."""
+    earliest = (_parse_date(latest_end) - timedelta(days=PUBLIC_FLOAT_MAX_AGE_DAYS)).isoformat()
+    rows = [
+        r
+        for r in _rows(facts, PUBLIC_FLOAT, namespace="dei")
+        if r.get("val") and float(r["val"]) > 0 and earliest < str(r.get("end", "")) <= latest_end
+    ]
+    if not rows:
+        return None, None
+    latest = max(rows, key=lambda r: (r.get("end", ""), r.get("filed", "")))
+    return float(latest["val"]), str(latest["end"])
+
+
 def revenue_first_filed(data: dict[str, Any]) -> dict[str, str]:
     """Period end -> the date that fiscal year's revenue was first filed
     (normally the 10-K where it was the current year), under any revenue
@@ -535,6 +560,8 @@ def parse_company_facts(data: dict[str, Any], max_years: int = DEFAULT_MAX_HISTO
     elif cover and not diluted:
         shares, shares_as_of, shares_source = cover, cover_as_of, "sec_cover_page"
 
+    public_float, public_float_as_of = _public_float(facts, latest)
+
     balance_sheet = _latest_balance_sheet(facts)
     if balance_sheet is None:
         warnings.append("No usable balance sheet found; cash and debt are treated as zero.")
@@ -552,6 +579,8 @@ def parse_company_facts(data: dict[str, Any], max_years: int = DEFAULT_MAX_HISTO
         diluted_shares=shares,
         shares_as_of=shares_as_of,
         shares_source=shares_source,
+        public_float=public_float,
+        public_float_as_of=public_float_as_of,
         company_name=data.get("entityName"),
         warnings=warnings,
     )

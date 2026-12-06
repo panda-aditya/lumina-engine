@@ -51,7 +51,7 @@ MARKET_MAX_AGE = timedelta(hours=12)
 MACRO_MAX_AGE = timedelta(hours=12)
 
 # FRED series -> publication lag in days (when an observation becomes public).
-MACRO_SERIES: dict[str, int] = {"DGS10": 1}
+MACRO_SERIES: dict[str, int] = {"DGS10": 1, "BAA10Y": 1, "VIXCLS": 1, "T10Y2Y": 1}
 MACRO_HISTORY_START = "2000-01-01"
 # Re-request a few recent days on each run, in case late values arrive.
 MACRO_OVERLAP = timedelta(days=10)

@@ -24,6 +24,8 @@ Whether server-side API keys are configured. Booleans only; key values are never
 { "alpha_vantage_configured": true, "fred_configured": false }
 ```
 
+`fred_configured` is about the optional FRED key only. Without one, FRED's public CSV is used, so Treasury yields and regime series are live either way. When `alpha_vantage_configured` is `false`, the dashboard offers a field for the visitor's own key (below).
+
 ---
 
 ## `GET /api/data/status`
@@ -69,25 +71,34 @@ Every field is optional. Leave an assumption `null` to use the company-specific 
   "terminal_growth": 0.025,
   "projection_years": null,
   "treat_sbc_as_expense": true,
-  "n_trials": 5000
+  "n_trials": 5000,
+  "sentiment_mode": "apply"
 }
 ```
 
 | Field | Range | Default | Meaning |
 |---|---|---|---|
 | `cik` | digits, ≤ 10 | resolved from the ticker | Override only if auto-resolution picks the wrong entity. |
-| `near_term_growth` | −0.5 – 1.5 | the base rate: median next-year growth of companies of the same size and recent (recency-weighted) growth | Year-1 growth; fades linearly to `terminal_growth` by the last explicit year. |
+| `near_term_growth` | −0.5 – 1.5 | the base rate: median next-year growth of companies of the same size, recent (recency-weighted) growth and, in `apply` mode, market multiple | Year-1 growth; fades linearly to `terminal_growth` by the last explicit year. |
 | `target_fcf_margin` | −0.5 – 0.8 | current FCF margin (last 3 FYs, revenue-weighted); if not FCF-positive, the base rate for its size and margin | FCF margin reached in the last explicit year, moving linearly from today's. |
 | `terminal_growth` | −0.01 – 0.05 | 0.025 | Perpetual growth after the explicit window. Must be at least 1 point below WACC. |
 | `projection_years` | 3 – 15 | 10 if growth ≥ 30%, 7 if ≥ 15%, else 5 | Explicit forecast length. |
 | `treat_sbc_as_expense` | bool | `true` | Deduct stock-based compensation from free cash flow. |
 | `n_trials` | 100 – 20,000 | 5000 | Monte Carlo trials. |
+| `sentiment_mode` | `"apply"`, `"inform"` | `"apply"` | `apply`: the market multiple (public float ÷ revenue) sets the default near-term growth. `inform`: it's reported in `market_signals` but changes nothing. A `near_term_growth` you set wins either way. See [sentiment.md](sentiment.md). |
 
-API keys can't be passed in the request. They're read only from the backend's environment, so one caller can't poison the shared cache with a bad key. Unknown fields are ignored.
+Unknown fields are ignored. API keys can't go in the body.
+
+**Optional header `X-Alpha-Vantage-Key`.** A visitor's own Alpha Vantage key, used when the server has none, or its daily budget is spent:
+- It's used only for this request's market-data call. It is never stored, logged or cached; the quote it fetches is stored like any other.
+- It must be 8–64 letters and digits. Anything else gets a 422 that doesn't repeat the value.
+- A key in the body or the URL is not accepted, so it can't end up in access logs.
+
+Server-side keys, when configured, are used first. CORS allows the header for `FRONTEND_ORIGINS`.
 
 ### Response body
 
-Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 1.10 beta (abridged where marked).
+Example: Datadog from its recorded SEC filings (public float from its FY2025 10-K), with a synthetic $140 price and 1.10 beta, and the regime readings of 3–4 December 2026 (abridged where marked).
 
 ```json
 {
@@ -100,14 +111,14 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
     "market_data_reason": null, "financials_reason": null
   },
   "assumptions": {
-    "near_term_growth": 0.11, "near_term_growth_source": "base_rate",
+    "near_term_growth": 0.1434, "near_term_growth_source": "base_rate",
     "target_fcf_margin": 0.05875, "target_fcf_margin_source": "current",
     "terminal_growth": 0.025,
     "projection_years": 10, "projection_years_source": "adaptive",
     "treat_sbc_as_expense": true, "n_trials": 5000
   },
   "company_defaults": {
-    "near_term_growth": 0.11, "target_fcf_margin": 0.05875,
+    "near_term_growth": 0.1434, "target_fcf_margin": 0.05875,
     "target_fcf_margin_source": "current", "projection_years": 10
   },
   "wacc": {
@@ -121,14 +132,14 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
     "growth_anchor": 0.3041, "growth_volatility": 0.2,
     "current_fcf_margin": 0.05875, "fcf_basis": "cfo_capex_sbc", "rule_of_40": 33.55
   },
-  "base_case_value_per_share": 21.69,
-  "implied_margin_of_safety": -0.845,
+  "base_case_value_per_share": 23.15,
+  "implied_margin_of_safety": -0.835,
   "fan_chart": [
-    { "percentile": "P10", "value_per_share": 11.87 },
-    { "percentile": "P25", "value_per_share": 14.14 },
-    { "percentile": "P50", "value_per_share": 19.53 },
-    { "percentile": "P75", "value_per_share": 30.31 },
-    { "percentile": "P90", "value_per_share": 48.84 }
+    { "percentile": "P10", "value_per_share": 11.85 },
+    { "percentile": "P25", "value_per_share": 14.51 },
+    { "percentile": "P50", "value_per_share": 20.72 },
+    { "percentile": "P75", "value_per_share": 32.91 },
+    { "percentile": "P90", "value_per_share": 53.70 }
   ],
   "monte_carlo": {
     "n_trials": 5000, "n_valid": 5000,
@@ -136,21 +147,21 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
   },
   "pipeline": {
     "base_revenue": 3427158000, "base_fiscal_year": 2025,
-    "final_year_revenue": 6563722348, "starting_fcf_margin": 0.05875,
-    "final_year_fcf": 385597355, "projection_years": 10,
-    "pv_fcf": 1920895215, "terminal_value": 5170558059, "pv_terminal": 1967565073,
-    "terminal_value_share": 0.506, "enterprise_value": 3888460289,
+    "final_year_revenue": 7645885236, "starting_fcf_margin": 0.05875,
+    "final_year_fcf": 449170908, "projection_years": 10,
+    "pv_fcf": 2140778421, "terminal_value": 6023029529, "pv_terminal": 2291958122,
+    "terminal_value_share": 0.517, "enterprise_value": 4432736543,
     "cash_and_investments": 5233587000, "total_debt": 986595000, "minority_interest": 0.0,
-    "balance_sheet_as_of": "2026-09-30", "equity_value": 8135452289,
+    "balance_sheet_as_of": "2026-09-30", "equity_value": 8679728543,
     "diluted_shares": 375014000, "shares_source": "sec_diluted", "shares_as_of": "2026-09-30"
   },
   "cross_check": {
-    "gordon_growth_value_per_share": 21.69,
-    "exit_multiple_value_per_share": 56.41, "exit_multiple_assumed": 6.0,
+    "gordon_growth_value_per_share": 23.15,
+    "exit_multiple_value_per_share": 63.58, "exit_multiple_assumed": 6.0,
     "current_market_enterprise_value": 48254968000,
     "current_market_ev_revenue_multiple": 14.08
   },
-  "market_expectations": { "implied_near_term_growth": 0.8398, "implied_target_margin": 0.9367 },
+  "market_expectations": { "implied_near_term_growth": 0.8398, "implied_target_margin": 0.8089 },
   "historical_financials": {
     "fiscal_years": [2024, 2025], "period_ends": ["2024-12-31", "2025-12-31"],
     "revenue": [2684275000, 3427158000], "operating_income": [54284000, -44373000],
@@ -160,13 +171,26 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
   "trajectory": [
     { "year_label": "2020", "revenue": 603466000, "free_cash_flow": 8834000, "is_projected": false },
     "…",
-    { "year_label": "2035E", "revenue": 6563722348, "free_cash_flow": 385597355, "is_projected": true }
+    { "year_label": "2035E", "revenue": 7645885236, "free_cash_flow": 449170908, "is_projected": true }
   ],
   "sensitivity_grid": [
-    { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 23.67 },
+    { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 25.44 },
     "… up to 25 cells"
   ],
-  "sensitivities": { "near_term_growth": 40.9, "target_fcf_margin": 134.8, "terminal_growth": 106.9 },
+  "sensitivities": { "near_term_growth": 46.0, "target_fcf_margin": 155.8, "terminal_growth": 124.0 },
+  "market_signals": {
+    "mode": "apply", "applied": true,
+    "public_float": 43000000000, "public_float_as_of": "2025-06-30", "float_to_revenue": 12.547,
+    "growth_without_market": 0.11, "growth_with_market": 0.1434,
+    "regime": [
+      { "series": "BAA10Y", "label": "Corporate credit spread (Baa over 10-year Treasury)", "unit": "pp",
+        "value": 1.52, "as_of": "2026-12-03", "percentile": 0.042, "reading": "tight" },
+      { "series": "VIXCLS", "label": "Expected stock-market volatility (VIX)", "unit": "index",
+        "value": 18.46, "as_of": "2026-12-03", "percentile": 0.591, "reading": "normal" },
+      { "series": "T10Y2Y", "label": "Yield curve (10-year minus 2-year Treasury)", "unit": "pp",
+        "value": 0.22, "as_of": "2026-12-04", "percentile": 0.202, "reading": "normal" }
+    ]
+  },
   "data_warnings": []
 }
 ```
@@ -182,6 +206,12 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
 - **`historical_financials.free_cash_flow`**: operating cash flow − capex − SBC (or without SBC, per the request); after-tax operating income when cash flows aren't reported; `null` when neither is. `metrics.fcf_basis` names the method used for the latest year.
 - **`sensitivity_grid`**: WACC ± 2 points × terminal growth ± 1 point. Cells where WACC is less than 1 point above terminal growth are omitted.
 - **`sensitivities`**: d(value per share)/d(assumption), per 1.0 of the assumption (divide by 100 for one percentage point). The dashboard uses them for its instant slider preview.
+- **`market_signals`** is what the market says, next to what the filings say ([sentiment.md](sentiment.md)):
+  - `public_float` is the market value of non-affiliates' shares, from the latest 10-K's cover page, as of `public_float_as_of`. It's `null` when the 10-K doesn't report one, or it is more than 400 days older than the latest fiscal year end.
+  - `float_to_revenue` is that float ÷ the latest annual revenue.
+  - `growth_without_market` is the base-rate growth from size and recent growth alone; `growth_with_market` adds the market multiple (`null` without a float).
+  - `applied` is true when the multiple set the default, that is, in `apply` mode with a float. Whether it set the growth used also depends on `assumptions.near_term_growth_source` being `base_rate`.
+  - `regime` holds credit spread, VIX and yield curve: the latest value, its percentile among daily values since 2009, and a reading. The reading is "tight", "calm" or "flat or inverted" below the 20th percentile, "wide", "fearful" or "steep" above the 80th, and "inverted" for a negative yield curve. These readings are context only: they made forecasts worse in testing, so they never change the valuation. The list is empty when the store has no regime data.
 - **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, a base-rate margin default, or a price that couldn't be refreshed (the stored price is used, and its date given).
 
 ### Errors
@@ -190,6 +220,7 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
 |---|---|---|
 | 404 | The ticker isn't in SEC's ticker map | `"Unknown ticker 'XYZ'. Check the symbol, or pass its SEC CIK in the request as 'cik'."` |
 | 422 | Invalid ticker format or request field (FastAPI validation: `detail` is a list) | e.g. `[{"loc": ["body", "terminal_growth"], "msg": "…"}]` |
+| 422 | `X-Alpha-Vantage-Key` isn't 8–64 letters and digits | `"The X-Alpha-Vantage-Key header isn't a valid key."` |
 | 422 | Data can't support a valuation: no revenue, no price, no share count, or terminal growth within 1 point of WACC | a sentence explaining which |
 | 502 | Unexpected failure while loading data (vendor failures normally fall back to stored or demo data instead) | `"Failed to fetch external data. Try again shortly."` Details are logged server-side with API keys redacted. |
 

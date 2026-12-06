@@ -47,8 +47,10 @@ from jobs.ingest import (
     utcnow,
 )
 from models import FinancialHistory, MarketSnapshot
+from providers.alphavantage import AlphaVantageProvider
 from providers.base import NO_API_KEY, NOT_FOUND, ProviderError
 from sec_parser import parse_company_facts
+from sentiment import REGIME_HISTORY_START, REGIME_SERIES, RegimeValue
 from store.repository import Repository
 
 logger = logging.getLogger("data_service")
@@ -65,6 +67,7 @@ class ExternalData:
     market: MarketSnapshot
     risk_free_rate: float
     risk_free_rate_is_demo: bool
+    regime: tuple[RegimeValue, ...] = ()
 
 
 class DataService:
@@ -166,8 +169,12 @@ class DataService:
                 logger.info("CIK %s: %s", cik, warning)
         return history
 
-    def market(self, ticker: str) -> MarketSnapshot:
+    def market(self, ticker: str, market_key: str | None = None) -> MarketSnapshot:
+        """`market_key`: a visitor's own Alpha Vantage key, used for this
+        call only (it isn't stored, logged or counted against the server's
+        daily budget). The quote it fetches is stored like any other."""
         ticker = ticker.upper()
+        provider = AlphaVantageProvider(market_key) if market_key else self.providers.market
 
         def needed() -> bool:
             snapshot = self.repo.latest_market_snapshot(ticker)
@@ -175,13 +182,13 @@ class DataService:
 
         reason = None
         if needed():
-            if not self._configured(self.providers.market):
+            if not self._configured(provider):
                 reason = NO_API_KEY  # don't attempt (or log) a call that can't succeed
             else:
                 reason = self._attempt(
-                    f"market:{ticker}",
+                    f"market:{ticker}:{'visitor' if market_key else 'server'}",
                     needed,
-                    lambda: refresh_market(self.repo, self.providers.market, ticker, self._now()),
+                    lambda: refresh_market(self.repo, provider, ticker, self._now()),
                 )
         snapshot = self.repo.latest_market_snapshot(ticker)
         if snapshot is None:
@@ -214,9 +221,31 @@ class DataService:
             return DEMO_RISK_FREE_RATE, True
         return round(observation.value / 100.0, 5), False  # DGS10 is in percent
 
-    def load(self, ticker: str, cik: str) -> ExternalData:
-        """All three sources, concurrently (only first-time fetches are slow)."""
+    def market_regime(self) -> tuple[RegimeValue, ...]:
+        """The latest credit spread, VIX and yield curve with their history
+        since 2009 (context for the reader; they don't change the model)."""
+        out = []
+        for series_id, *_ in REGIME_SERIES:
+
+            def needed(sid: str = series_id) -> bool:
+                return self._needs_fetch(self.repo.series_fetched_at(sid), MACRO_MAX_AGE)
+
+            if needed() and self._configured(self.providers.fred):
+
+                def refresh(sid: str = series_id) -> int:
+                    return refresh_macro(self.repo, self.providers.fred, sid, self._now())
+
+                self._attempt(f"macro:{series_id}", needed, refresh)
+            history = self.repo.observation_history(series_id, REGIME_HISTORY_START)
+            if history:
+                day, value = history[-1]
+                out.append(RegimeValue(series_id, value, day, sorted(v for _, v in history)))
+        return tuple(out)
+
+    def load(self, ticker: str, cik: str, market_key: str | None = None) -> ExternalData:
+        """All sources, concurrently (only first-time fetches are slow)."""
         financials = self._executor.submit(self.financials, cik)
-        market = self._executor.submit(self.market, ticker)
+        market = self._executor.submit(self.market, ticker, market_key)
+        regime = self._executor.submit(self.market_regime)
         rate, rate_is_demo = self.risk_free_rate()
-        return ExternalData(financials.result(), market.result(), rate, rate_is_demo)
+        return ExternalData(financials.result(), market.result(), rate, rate_is_demo, regime.result())

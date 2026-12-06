@@ -7,7 +7,7 @@ from datetime import UTC, datetime, time
 
 import pytest
 
-from jobs.ingest import load_universe, run_ingestion
+from jobs.ingest import MACRO_SERIES, load_universe, run_ingestion
 from jobs.scheduler import DailyScheduler, next_run_after
 from providers.base import ProviderError
 from store.repository import Repository
@@ -24,7 +24,8 @@ def test_first_run_populates_the_store(repo: Repository, providers: FakeProvider
     assert repo.counts()["companies"] == len(TICKERS)
     assert repo.counts()["market_snapshots"] == len(TICKERS)
     assert repo.latest_observation("DGS10").value == 4.21
-    assert providers.fred.calls == [("DGS10", "2000-01-01")]  # full history the first time
+    # Full history the first time: the risk-free rate and the market-regime series.
+    assert providers.fred.calls == [(series, "2000-01-01") for series in MACRO_SERIES]
     assert {r.job for r in repo.recent_runs()} == {"ticker_map", "sec", "market", "macro"}
 
 
@@ -47,7 +48,7 @@ def test_next_day_refreshes_everything(repo: Repository, providers: FakeProvider
     results = run_ingestion(repo, providers, list(TICKERS), now=clock)
     assert all(r.ok > 0 for r in results)
     # Macro refreshes are incremental, with a few days of overlap.
-    assert providers.fred.calls[-1] == ("DGS10", "2026-11-23")
+    assert ("DGS10", "2026-11-23") in providers.fred.calls
 
 
 def test_market_refresh_stops_when_the_budget_is_spent(

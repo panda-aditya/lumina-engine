@@ -10,11 +10,12 @@ directly with recorded SEC filings.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
-from base_rates import BaseRateTable, load_base_rates
+from base_rates import BaseRateTable, load_base_rates, market_multiple
 from demo_data import demo_financial_history, demo_market_snapshot
 from financial_models import (
     DEFAULT_DEBT_WEIGHT,
@@ -34,8 +35,10 @@ from schemas import (
     FanChartPoint,
     HistoricalFinancials,
     MarketExpectations,
+    MarketSignals,
     MonteCarloSummary,
     PipelineBreakdown,
+    RegimeReading,
     Sensitivities,
     SensitivityPoint,
     TrajectoryPoint,
@@ -44,6 +47,7 @@ from schemas import (
     ValuationResponse,
     WACCBreakdown,
 )
+from sentiment import REGIME_SERIES, RegimeValue, regime_reading
 from valuation_engine import (
     DEFAULT_EV_REVENUE_EXIT_MULTIPLE,
     CompanyInputs,
@@ -96,12 +100,34 @@ class ModelDefaults:
     margin_sd: float
     """Around `target_margin`; `margin_uncertainty` widens it for a
     user-set target."""
+    growth_without_market: float = 0.0
+    """The base-rate growth from size and recent growth alone."""
+    growth_with_market: float | None = None
+    """The base-rate growth also conditioned on the market multiple (None
+    without a public float)."""
+    market_applied: bool = False
 
 
-def model_defaults(revenue: list[float], profile: FCFProfile, table: BaseRateTable) -> ModelDefaults:
+def model_defaults(
+    revenue: list[float],
+    profile: FCFProfile,
+    table: BaseRateTable,
+    public_float: float | None = None,
+    sentiment_mode: str = "apply",
+) -> ModelDefaults:
+    """`public_float`: from the latest 10-K. With `sentiment_mode`
+    "apply", the market multiple it implies sets the near-term growth."""
     anchor = compute_growth_anchor(revenue)
     size = revenue[-1]
-    growth = table.expected_growth(anchor, size)
+    multiple = market_multiple(public_float, size)
+    without_market = table.expected_growth(anchor, size)
+    with_market = (
+        table.expected_growth(anchor, size, multiple)
+        if multiple is not None and table.growth_market is not None
+        else None
+    )
+    applied = sentiment_mode == "apply" and with_market is not None
+    growth = with_market if applied and with_market is not None else without_market
     current = profile.current_margin
     reference_margin = current if current is not None else 0.0  # no cash-flow history: treat as breakeven
     target, source = default_target_margin(current, table.expected_margin(reference_margin, size))
@@ -113,6 +139,43 @@ def model_defaults(revenue: list[float], profile: FCFProfile, table: BaseRateTab
         projection_years=compute_adaptive_projection_years(anchor),
         growth_sd=table.growth_sd(anchor, compute_growth_volatility(revenue), size),
         margin_sd=table.margin_sd(reference_margin, compute_margin_volatility(profile.margins), size),
+        growth_without_market=without_market,
+        growth_with_market=with_market,
+        market_applied=applied,
+    )
+
+
+def market_signals(
+    financials: FinancialHistory, defaults: ModelDefaults, mode: str, regime: Sequence[RegimeValue]
+) -> MarketSignals:
+    readings = []
+    for value in regime:
+        spec = next((s for s in REGIME_SERIES if s[0] == value.series), None)
+        if spec is None:
+            continue
+        pct, reading = regime_reading(value.series, value.value, value.history)
+        readings.append(
+            RegimeReading(
+                series=value.series,
+                label=spec[1],
+                unit=spec[2],
+                value=value.value,
+                as_of=value.as_of,
+                percentile=None if pct is None else round(pct, 3),
+                reading=reading,
+            )
+        )
+    revenue = financials.revenue[-1]
+    has_float = financials.public_float is not None and financials.public_float > 0
+    return MarketSignals(
+        mode="inform" if mode == "inform" else "apply",
+        public_float=financials.public_float if has_float else None,
+        public_float_as_of=financials.public_float_as_of if has_float else None,
+        float_to_revenue=round(financials.public_float / revenue, 3) if has_float and financials.public_float else None,
+        growth_without_market=defaults.growth_without_market,
+        growth_with_market=defaults.growth_with_market,
+        applied=defaults.market_applied,
+        regime=readings,
     )
 
 
@@ -203,9 +266,11 @@ def build_valuation(
     risk_free_rate: float,
     risk_free_rate_is_demo: bool,
     request: ValuationRequest,
+    regime: Sequence[RegimeValue] = (),
 ) -> ValuationResponse:
     """Runs the full valuation. Raises `ValuationInputError` when the data
-    can't support one."""
+    can't support one. `regime`: the latest market-regime readings, shown
+    for context."""
     financials, market = reconcile_sources(financials, market)
     warnings = list(financials.warnings)
     if market.stale_reason and not market.is_demo_data:
@@ -226,7 +291,9 @@ def build_valuation(
     # --- Company-specific defaults -----------------------------------------
     revenue = financials.revenue
     profile = compute_fcf_profile(financials, treat_sbc_as_expense=request.treat_sbc_as_expense)
-    defaults = model_defaults(revenue, profile, load_base_rates().latest())
+    defaults = model_defaults(
+        revenue, profile, load_base_rates().latest(), financials.public_float, request.sentiment_mode
+    )
     growth_anchor = defaults.growth_anchor
 
     near_term_growth = request.near_term_growth if request.near_term_growth is not None else defaults.near_term_growth
@@ -422,7 +489,7 @@ def build_valuation(
             balance_sheet_as_of=balance.as_of if balance else None,
             equity_value=float(base.equity_value[0]),
             diluted_shares=shares.shares,
-            shares_source=shares.source,  # type: ignore[arg-type]
+            shares_source=shares.source,
             shares_as_of=shares.as_of,
         ),
         cross_check=ValuationCrossCheck(
@@ -452,5 +519,6 @@ def build_valuation(
             target_fcf_margin=sens.target_margin,
             terminal_growth=sens.terminal_growth,
         ),
+        market_signals=market_signals(financials, defaults, request.sentiment_mode, regime),
         data_warnings=warnings,
     )

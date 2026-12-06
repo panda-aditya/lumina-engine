@@ -4,6 +4,43 @@ All notable changes to Lumina Engine are documented here. Pre-1.0 development (b
 
 ## [Unreleased]
 
+### Phases 3 and 4: market sentiment ([results](docs/sentiment.md)), deployment ([guide](docs/deployment.md))
+
+- **The market's valuation now informs default growth.** The market multiple is public float ÷ revenue, from the latest 10-K's cover page (`dei:EntityPublicFloat`, point-in-time). Added to the base rates, it lowered next-year growth error in every year from 2017 to 2024 across all US filers (14.18 → 14.00 points pooled). In the backtest it lowered growth error at every horizon, in the main universe (1 / 5 years: 13.42 → 13.24, 6.04 → 5.85) and in a fresh 150-company holdout (12.61 → 12.50, 5.67 → 5.56). `base_rates.json` carries a market growth line per size bucket.
+- **Tested and not used:**
+  - the multiple for 5-year margins (no better);
+  - insider trades from SEC Form 4 datasets (0.03 points better, counter-intuitive sign);
+  - credit spread, VIX and yield curve from FRED (worse).
+  The regime readings are shown for context and change nothing.
+- **API:**
+  - request field `sentiment_mode`: `apply` (default), or `inform`, where the multiple is reported but not used;
+  - response block `market_signals`: public float, float/revenue, growth with and without the multiple, regime readings;
+  - `FinancialHistory` carries the public float.
+- **UI:**
+  - a Market Signals panel with an Apply / Inform toggle (switching needs no round trip);
+  - the growth caption names the multiple when it applies.
+- **Values change** where the market's valuation is far from typical. Recorded filings with synthetic prices:
+  - Apple, 7.6x float/revenue: default growth 4.4% → 6.3%, value 106.77 → 111.30 (golden test updated);
+  - Microsoft, 10.8x: 163.89 → 175.40;
+  - NVIDIA, 18.5x: 61.87 → 69.75;
+  - Datadog, 12.5x: 21.69 → 23.15;
+  - Walmart, 0.5x: 26.77 → 26.49.
+- **Free data, no keys:**
+  - FRED now works without a key, via its public CSV;
+  - `python -m jobs.sentiment_data` caches the public float, insider trades and regime series;
+  - the daily ingestion also stores the regime series.
+  - `backend/.env.example` leaves both keys blank: a copied placeholder would have been taken for a real key.
+- **Visitors' own market-data key.** When the backend has no Alpha Vantage key, the control panel offers a field for the visitor's own free key. It stays in the browser tab's sessionStorage and is sent in an `X-Alpha-Vantage-Key` header. The backend uses it for that request only and never stores or logs it. (Keys in request bodies stay unsupported; see Phase 0.)
+- **GitHub Pages deployment.** `.github/workflows/pages.yml` precomputes valuations with the backend (`scripts/build_snapshots.py`), builds the frontend as a static site and publishes it on every push to `main` and each weekday evening. The site needs the repository to be public, or a paid plan.
+- **Evaluation:**
+  - a holdout universe (`evaluation/universe_2018_holdout.csv`, 150 companies, seed 2027, none from the main universe; `python -m evaluation.universe --holdout`), with results in `evaluation/results/holdout/`;
+  - each growth forecast is also scored without the market multiple (baseline `base_rate_only`).
+- **Engineering:**
+  - `mypy` (with the Pydantic plugin) in CI, clean on app code;
+  - a Playwright smoke test of the static site in CI (`npm run smoke`);
+  - `HttpProvider.get_bytes` for CSV and zip downloads.
+- Backend tests: 199 → 214. Frontend tests: 9 → 11.
+
 ### Phase 4, first part: base-rate defaults ([results](docs/base-rates.md))
 
 - **Default near-term growth is now a base rate**: the median next-year growth of US companies of the same size and recent growth, fitted on SEC filings since 2009 (`base_rates.py`). It replaces the company's recent growth taken at face value, which in the backtest did worse than assuming no growth. The recent growth (growth anchor) is still shown everywhere it was.
