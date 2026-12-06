@@ -16,27 +16,40 @@ are). Every source is free and needs no key:
   Form 4 is filed, within two business days).
 - Market regime: FRED daily series (credit spread, VIX, yield curve),
   from FRED's public CSV.
+- Short interest: FINRA's consolidated short interest (exchange-listed and
+  OTC), from its public API, one month-end settlement date per month. It
+  starts with the 2017-12-29 settlement; each is published about eight
+  business days after its settlement date.
+- News tone: the GDELT Project's average tone of English-language online
+  news mentioning a company's name, from its DOC API (2017 onward). GDELT
+  asks for at most one request every five seconds.
 
 Usage (from backend/):
 
     python -m jobs.sentiment_data              # fetch whatever is missing
     python -m jobs.sentiment_data --only float # one source
+    python -m jobs.sentiment_data --only news --news-limit 600
 """
 
 from __future__ import annotations
 
 import argparse
+import calendar
 import csv
 import gzip
 import io
 import json
 import logging
+import re
+import time
 import zipfile
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+
+import requests
 
 from providers.base import NOT_FOUND, ProviderError
 
@@ -45,15 +58,22 @@ logger = logging.getLogger("jobs.sentiment_data")
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INSIDER_DIR = BACKEND_DIR / "data" / "insider"
 MACRO_PATH = BACKEND_DIR / "data" / "macro.json.gz"
+SHORT_INTEREST_DIR = BACKEND_DIR / "data" / "short_interest"
+NEWS_PATH = BACKEND_DIR / "data" / "news_tone.json.gz"
 
 FIRST_YEAR = 2009
 FLOAT_TAG = "EntityPublicFloat"
+SHARES_TAG = "EntityCommonStockSharesOutstanding"
 INSIDER_URL = (
     "https://www.sec.gov/files/structureddata/data/insider-transactions-data-sets/{year}q{quarter}_form345.zip"
 )
 # FRED series of the market regime: BAA corporate bond spread over the
 # 10-year Treasury, the VIX, and the 10-year minus 2-year Treasury spread.
 MACRO_SERIES = ("BAA10Y", "VIXCLS", "T10Y2Y")
+FINRA_URL = "https://api.finra.org/data/group/otcMarket/name/consolidatedShortInterest"
+SHORT_INTEREST_START = (2017, 12)
+GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
+NEWS_START = "20170101000000"
 
 csv.field_size_limit(10_000_000)
 
@@ -61,28 +81,37 @@ csv.field_size_limit(10_000_000)
 # --- Public float ------------------------------------------------------------------------------
 
 
-def float_path(cache_dir: Path, year: int, quarter: int) -> Path:
-    return cache_dir / f"{FLOAT_TAG}_CY{year}Q{quarter}I.json.gz"
+def float_path(cache_dir: Path, year: int, quarter: int, tag: str = FLOAT_TAG) -> Path:
+    return cache_dir / f"{tag}_CY{year}Q{quarter}I.json.gz"
 
 
-def fetch_public_float(sec: Any, cache_dir: Path, years: Iterable[int], *, refresh: bool = False) -> dict[str, int]:
+def fetch_public_float(
+    sec: Any,
+    cache_dir: Path,
+    years: Iterable[int],
+    *,
+    refresh: bool = False,
+    tag: str = FLOAT_TAG,
+    unit: str = "USD",
+) -> dict[str, int]:
     """Cache the public-float frame of every calendar quarter (a 10-K
     reports it as of its own second fiscal quarter, which can fall in any
-    calendar quarter)."""
+    calendar quarter). With `tag=SHARES_TAG, unit="shares"`, the cover
+    pages' shares outstanding instead."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     counts = {"fetched": 0, "cached": 0, "absent": 0, "failed": 0}
     for year in years:
         for quarter in range(1, 5):
-            path = float_path(cache_dir, year, quarter)
+            path = float_path(cache_dir, year, quarter, tag)
             if path.exists() and not refresh:
                 counts["cached"] += 1
                 continue
             try:
-                rows = sec.frame(FLOAT_TAG, f"CY{year}Q{quarter}I", taxonomy="dei")
+                rows = sec.frame(tag, f"CY{year}Q{quarter}I", unit=unit, taxonomy="dei")
                 counts["fetched"] += 1
             except ProviderError as exc:
                 if exc.reason != NOT_FOUND:
-                    logger.warning("public float CY%dQ%d: %s", year, quarter, exc)
+                    logger.warning("%s CY%dQ%d: %s", tag, year, quarter, exc)
                     counts["failed"] += 1
                     continue
                 rows, counts["absent"] = [], counts["absent"] + 1
@@ -91,11 +120,12 @@ def fetch_public_float(sec: Any, cache_dir: Path, years: Iterable[int], *, refre
     return counts
 
 
-def load_public_float(cache_dir: Path) -> dict[str, list[tuple[str, float, str]]]:
+def load_public_float(cache_dir: Path, tag: str = FLOAT_TAG) -> dict[str, list[tuple[str, float, str]]]:
     """CIK -> [(as-of date, public float, accession number)], by date. The
-    accession number is the 10-K that reported it."""
+    accession number is the filing that reported it. With `tag=SHARES_TAG`,
+    shares outstanding as of each cover page's date."""
     out: dict[str, set[tuple[str, float, str]]] = defaultdict(set)
-    for path in sorted(cache_dir.glob(f"{FLOAT_TAG}_CY*.json.gz")):
+    for path in sorted(cache_dir.glob(f"{tag}_CY*.json.gz")):
         with gzip.open(path, "rt", encoding="utf-8") as f:
             for row in json.load(f):
                 try:
@@ -226,12 +256,240 @@ def load_macro(path: Path) -> dict[str, list[tuple[str, float]]]:
         return {sid: [(d, float(v)) for d, v in rows] for sid, rows in json.load(f).items()}
 
 
+# --- Short interest ----------------------------------------------------------------------------
+
+ShortMonth = dict[str, list[Any]]
+"""Symbol -> [settlement date, shares sold short, average daily volume]."""
+
+
+def short_interest_path(cache_dir: Path, year: int, month: int) -> Path:
+    return cache_dir / f"{year}-{month:02d}.json.gz"
+
+
+def short_interest_months(today: date) -> list[tuple[int, int]]:
+    """Months from SHORT_INTEREST_START whose month-end settlement is out
+    (published about two weeks later)."""
+    last = (today.year, today.month - 1) if today.day >= 15 else (today.year, today.month - 2)
+    if last[1] <= 0:
+        last = (last[0] - 1, last[1] + 12)
+    out, (y, m) = [], SHORT_INTEREST_START
+    while (y, m) <= last:
+        out.append((y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def finra_post(url: str, body: dict[str, Any], *, attempts: int = 5, timeout: float = 120.0) -> list[dict[str, Any]]:
+    """POST a FINRA data query; retries connection errors, 429s and 5xx."""
+    for attempt in range(attempts):
+        try:
+            response = requests.post(url, json=body, headers={"Accept": "application/json"}, timeout=timeout)
+        except requests.RequestException:
+            response = None
+        if response is not None and response.status_code == 200:
+            return json.loads(response.text) if response.text.strip() else []
+        if response is not None and response.status_code not in (429,) and response.status_code < 500:
+            raise ProviderError(
+                NOT_FOUND if response.status_code == 404 else "invalid_response", f"finra: {response.status_code}"
+            )
+        time.sleep(2.0 * 2**attempt)
+    raise ProviderError("request_failed", "finra: no response")
+
+
+def month_end_short_interest(rows: Iterable[dict[str, Any]]) -> ShortMonth:
+    """The latest settlement in the month, per symbol."""
+    out: ShortMonth = {}
+    for row in rows:
+        symbol, settled = row.get("symbolCode"), row.get("settlementDate")
+        short = row.get("currentShortPositionQuantity")
+        if not symbol or not settled or short is None:
+            continue
+        if symbol not in out or settled > out[symbol][0]:
+            out[symbol] = [settled, float(short), float(row.get("averageDailyVolumeQuantity") or 0)]
+    return out
+
+
+def fetch_short_interest(
+    cache_dir: Path, months: Iterable[tuple[int, int]], *, post: Any = finra_post, page: int = 5000
+) -> dict[str, int]:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    counts = {"fetched": 0, "cached": 0, "empty": 0, "failed": 0}
+    fields = ["settlementDate", "symbolCode", "currentShortPositionQuantity", "averageDailyVolumeQuantity"]
+    for year, month in months:
+        path = short_interest_path(cache_dir, year, month)
+        if path.exists():
+            counts["cached"] += 1
+            continue
+        last_day = calendar.monthrange(year, month)[1]
+        window = {"startDate": f"{year}-{month:02d}-24", "endDate": f"{year}-{month:02d}-{last_day}"}
+        rows: list[dict[str, Any]] = []
+        try:
+            while True:
+                body = {
+                    "limit": page,
+                    "offset": len(rows),
+                    "fields": fields,
+                    "dateRangeFilters": [window | {"fieldName": "settlementDate"}],
+                }
+                batch = post(FINRA_URL, body)
+                rows.extend(batch)
+                if len(batch) < page:
+                    break
+        except ProviderError as exc:
+            counts["failed"] += 1
+            logger.warning("short interest %d-%02d: %s", year, month, exc)
+            continue
+        if not rows:
+            counts["empty"] += 1
+            continue
+        data = month_end_short_interest(rows)
+        with gzip.open(path, "wt", encoding="utf-8") as f:
+            json.dump(data, f)
+        counts["fetched"] += 1
+        logger.info("short interest %d-%02d: %d symbols", year, month, len(data))
+    return counts
+
+
+def load_short_interest(cache_dir: Path) -> dict[str, list[tuple[str, float, float]]]:
+    """Symbol -> [(settlement date, shares short, average daily volume)], by date."""
+    out: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
+    for path in sorted(cache_dir.glob("*.json.gz")):
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for symbol, (settled, short, adv) in json.load(f).items():
+                out[symbol].append((settled, short, adv))
+    return {symbol: sorted(rows) for symbol, rows in out.items()}
+
+
+# --- News tone ---------------------------------------------------------------------------------
+
+_NAME_SUFFIXES = re.compile(
+    r"(,|\.|/[A-Z]{2,3}/?|\b(inc|incorporated|corp|corporation|co|company|companies|ltd|limited|plc|llc|lp|l\.p|"
+    r"n\.v|s\.a|ag|se|holdings?|group|the|de|md|ma|nv|ny|pa|tx|ca)\b)",
+    re.IGNORECASE,
+)
+
+
+def news_query(entity_name: str) -> str | None:
+    """A quoted phrase for GDELT from a filer's name: legal suffixes and
+    state tags dropped. None when too little is left to search for."""
+    words = _NAME_SUFFIXES.sub(" ", entity_name).split()
+    phrase = " ".join(w if not w.isupper() or len(w) <= 4 else w.capitalize() for w in words)
+    phrase = re.sub(r"[^\w&' -]", "", phrase).strip()
+    return f'"{phrase}"' if len(phrase) >= 4 else None
+
+
+def parse_tone_timeline(data: Any) -> list[tuple[str, float]]:
+    """(YYYY-MM-DD, average tone) pairs from a GDELT timelinetone answer.
+    GDELT reports 0 for days with no matching article; those are dropped."""
+    out: list[tuple[str, float]] = []
+    for series in (data or {}).get("timeline", []) if isinstance(data, dict) else []:
+        for point in series.get("data", []):
+            try:
+                day, value = str(point["date"]), float(point["value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if value != 0.0:
+                out.append((f"{day[:4]}-{day[4:6]}-{day[6:8]}", value))
+    return out
+
+
+def gdelt_get(query: str, end: str, *, attempts: int = 8, spacing: float = 6.0) -> Any:
+    params = {
+        "query": f"{query} sourcelang:english",
+        "mode": "timelinetone",
+        "format": "json",
+        "startdatetime": NEWS_START,
+        "enddatetime": end,
+    }
+    for attempt in range(attempts):
+        time.sleep(spacing if attempt == 0 else spacing + 10.0 * attempt)
+        try:
+            response = requests.get(GDELT_URL, params=params, timeout=120)
+        except requests.RequestException:
+            continue
+        if response.status_code == 200:
+            try:
+                return response.json()
+            except ValueError:
+                return {}  # GDELT answers a query it can't run with a text message
+        if response.status_code != 429 and response.status_code < 500:
+            return {}
+    raise ProviderError("rate_limited", "gdelt: no answer")
+
+
+def fetch_news_tone(
+    path: Path, companies: dict[str, str], *, get: Any = gdelt_get, end: str | None = None, save_every: int = 10
+) -> dict[str, int]:
+    """CIK -> {"query", "tone": [(date, tone)]} for each company, cached in
+    one file and saved as it goes, so an interrupted run resumes."""
+    end = end or datetime.now().strftime("%Y%m%d000000")
+    cached: dict[str, Any] = {}
+    if path.exists():
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            cached = json.load(f)
+    counts = {"fetched": 0, "cached": 0, "skipped": 0, "failed": 0}
+
+    def save() -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as f:
+            json.dump(cached, f)
+
+    for cik, name in companies.items():
+        if cik in cached:
+            counts["cached"] += 1
+            continue
+        query = news_query(name)
+        if query is None:
+            counts["skipped"] += 1
+            continue
+        try:
+            tone = parse_tone_timeline(get(query, end))
+        except ProviderError as exc:
+            counts["failed"] += 1
+            logger.warning("news %s: %s", query, exc)
+            continue
+        cached[cik] = {"query": query, "tone": tone}
+        counts["fetched"] += 1
+        if counts["fetched"] % save_every == 0:
+            save()
+            logger.info("news: %d fetched", counts["fetched"])
+    save()
+    return counts
+
+
+def load_news_tone(path: Path) -> dict[str, list[tuple[str, float]]]:
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return {cik: [(d, float(v)) for d, v in item["tone"]] for cik, item in json.load(f).items()}
+
+
+def news_companies(frames_dir: Path, limit: int) -> dict[str, str]:
+    """The `limit` filers with the largest public float since 2016, with
+    their names from the revenue frames: the companies most likely to be
+    in the news."""
+    largest: dict[str, float] = {}
+    for cik, rows in load_public_float(frames_dir).items():
+        recent = [v for d, v, _ in rows if d >= "2016-06-01"]
+        if recent:
+            largest[cik] = max(recent)
+    names: dict[str, str] = {}
+    for path in sorted(frames_dir.glob("Revenue*_CY20*.json.gz")):
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for row in json.load(f):
+                if row.get("entityName"):
+                    names[str(row["cik"])] = str(row["entityName"])
+    ranked = sorted((c for c in largest if c in names), key=lambda c: -largest[c])
+    return {cik: names[cik] for cik in ranked[:limit]}
+
+
 # --- CLI ---------------------------------------------------------------------------------------
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m jobs.sentiment_data", description=__doc__)
-    parser.add_argument("--only", choices=("float", "insider", "macro"), help="fetch one source")
+    parser.add_argument(
+        "--only", choices=("float", "shares", "insider", "macro", "short", "news"), help="fetch one source"
+    )
+    parser.add_argument("--news-limit", type=int, default=600, help="companies to fetch news tone for")
     parser.add_argument("--refresh", action="store_true", help="re-download public-float frames")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -251,8 +509,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             "public float:",
             fetch_public_float(sec, FRAMES_DIR, range(FIRST_YEAR, today.year + 1), refresh=args.refresh),
         )
+    if args.only in (None, "shares"):
+        print(
+            "shares outstanding:",
+            fetch_public_float(
+                sec, FRAMES_DIR, range(FIRST_YEAR, today.year + 1), refresh=args.refresh, tag=SHARES_TAG, unit="shares"
+            ),
+        )
     if args.only in (None, "insider"):
         print("insider:", fetch_insider(sec, INSIDER_DIR, quarters_through(today)))
+    if args.only in (None, "short"):
+        print("short interest:", fetch_short_interest(SHORT_INTEREST_DIR, short_interest_months(today)))
+    if args.only in (None, "news"):
+        print("news tone:", fetch_news_tone(NEWS_PATH, news_companies(FRAMES_DIR, args.news_limit)))
     return 0
 
 
