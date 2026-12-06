@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/requirements.lock
 
       - name: Build valuation snapshots
         working-directory: backend
@@ -51,7 +51,7 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           SNAPSHOT_TICKERS: ${{ vars.SNAPSHOT_TICKERS }}
         run: |
-          pip install -r requirements.txt
+          pip install --require-hashes -r requirements.lock
           python -m scripts.build_snapshots $SNAPSHOT_TICKERS
 
       - uses: actions/setup-node@v4
