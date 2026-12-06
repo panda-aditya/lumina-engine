@@ -9,9 +9,12 @@ documents cover the edge cases behind audit findings C1 and C2.
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
+
 import pytest
 
 from sec_parser import parse_company_facts, revenue_first_filed
+from store.repository import Repository
 from tests.conftest import APPLE, DATADOG, MICROSOFT, NVIDIA, WALMART, load_companyfacts, load_history
 
 # Revenue per fiscal year, $ millions, as reported in each 10-K.
@@ -149,6 +152,42 @@ def test_years_before_an_ipo_keep_their_own_labels() -> None:
     history = parse_company_facts(_doc(Revenues=rows))
     assert history.period_ends == ["2017-12-31", "2018-12-31", "2019-12-31", "2020-12-31"]
     assert history.fiscal_years == [2017, 2018, 2019, 2020]
+
+
+def test_a_backtest_view_labels_pre_ipo_years_by_their_own_year() -> None:
+    # As of the first 10-K, before the next one was filed.
+    rows = [
+        _row(80.0, "2017-01-01", "2017-12-31", "2020-02-15", 2019),
+        _row(100.0, "2018-01-01", "2018-12-31", "2020-02-15", 2019),
+        _annual(130.0, 2019),
+    ]
+    assert parse_company_facts(_doc(Revenues=rows)).fiscal_years == [2017, 2018, 2019]
+
+
+def test_truncation_warning_names_the_dropped_years_own_label() -> None:
+    rows = [
+        _row(10.0, "2016-01-01", "2016-12-31", "2020-02-15", 2019),  # a 8x jump to FY2017
+        _row(80.0, "2017-01-01", "2017-12-31", "2020-02-15", 2019),
+        _row(100.0, "2018-01-01", "2018-12-31", "2020-02-15", 2019),
+        _annual(130.0, 2019),
+    ]
+    history = parse_company_facts(_doc(Revenues=rows))
+    assert history.fiscal_years == [2017, 2018, 2019]
+    assert any("truncated before FY2016" in w for w in history.warnings)
+
+
+def test_as_of_view_labels_datadogs_pre_ipo_year(repo: Repository) -> None:
+    """Datadog listed in September 2019, so its FY2018 revenue was first
+    reported as a comparative in the FY2019 10-K (fy=2019). As of the FY2023
+    10-K (filed 2024-02-23) the six-year window starts at FY2018."""
+    repo.store_company_facts(DATADOG, load_companyfacts(DATADOG), datetime(2026, 12, 4, tzinfo=UTC))
+    history = parse_company_facts(repo.company_facts(DATADOG, as_of=date(2024, 2, 23)))
+    assert history is not None
+    assert history.period_ends == [f"{year}-12-31" for year in range(2018, 2024)]
+    assert history.fiscal_years == list(range(2018, 2024))
+    assert [round(r / 1e6, 1) for r in history.revenue] == pytest.approx(
+        [198.1, 362.8, 603.5, 1_028.8, 1_675.1, 2_128.4], abs=0.1
+    )
 
 
 def test_fiscal_years_ending_in_january_keep_the_companys_convention() -> None:

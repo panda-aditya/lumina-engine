@@ -32,6 +32,13 @@ Rules, each of which fixes a real failure seen on live data:
    latest value of each tag" independently mixes in stale numbers from tags
    a filer stopped using years ago (Microsoft's ShortTermBorrowings was last
    reported in 2018).
+
+5. **Fiscal-year labels count back from the latest year.** A row's `fy` is
+   the fiscal year of the filing it came from, so a year first reported only
+   as a comparative in a later 10-K (the year before an IPO: the S-1 isn't a
+   10-K) carries that later year's `fy`. Only the latest period's `fy` is
+   used, since its first filing is the 10-K for that year; each earlier year
+   is labelled by the whole years between its period end and the latest.
 """
 
 from __future__ import annotations
