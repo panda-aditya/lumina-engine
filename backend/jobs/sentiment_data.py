@@ -41,6 +41,8 @@ import io
 import json
 import logging
 import re
+import signal
+import sys
 import time
 import zipfile
 from collections import defaultdict
@@ -418,7 +420,7 @@ def gdelt_get(query: str, end: str, *, attempts: int = 8, spacing: float = 6.0) 
 
 
 def fetch_news_tone(
-    path: Path, companies: dict[str, str], *, get: Any = gdelt_get, end: str | None = None, save_every: int = 10
+    path: Path, companies: dict[str, str], *, get: Any = gdelt_get, end: str | None = None, save_every: int = 5
 ) -> dict[str, int]:
     """CIK -> {"query", "tone": [(date, tone)]} for each company, cached in
     one file and saved as it goes, so an interrupted run resumes."""
@@ -434,26 +436,28 @@ def fetch_news_tone(
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(cached, f)
 
-    for cik, name in companies.items():
-        if cik in cached:
-            counts["cached"] += 1
-            continue
-        query = news_query(name)
-        if query is None:
-            counts["skipped"] += 1
-            continue
-        try:
-            tone = parse_tone_timeline(get(query, end))
-        except ProviderError as exc:
-            counts["failed"] += 1
-            logger.warning("news %s: %s", query, exc)
-            continue
-        cached[cik] = {"query": query, "tone": tone}
-        counts["fetched"] += 1
-        if counts["fetched"] % save_every == 0:
-            save()
-            logger.info("news: %d fetched", counts["fetched"])
-    save()
+    try:
+        for cik, name in companies.items():
+            if cik in cached:
+                counts["cached"] += 1
+                continue
+            query = news_query(name)
+            if query is None:
+                counts["skipped"] += 1
+                continue
+            try:
+                tone = parse_tone_timeline(get(query, end))
+            except ProviderError as exc:
+                counts["failed"] += 1
+                logger.warning("news %s: %s", query, exc)
+                continue
+            cached[cik] = {"query": query, "tone": tone}
+            counts["fetched"] += 1
+            if counts["fetched"] % save_every == 0:
+                save()
+                logger.info("news: %d fetched, %d failed", counts["fetched"], counts["failed"])
+    finally:
+        save()  # also on an interrupt, so a rerun resumes from here
     return counts
 
 
@@ -521,6 +525,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.only in (None, "short"):
         print("short interest:", fetch_short_interest(SHORT_INTEREST_DIR, short_interest_months(today)))
     if args.only in (None, "news"):
+        # Stopping the job (SIGTERM) exits through fetch_news_tone's save.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
         print("news tone:", fetch_news_tone(NEWS_PATH, news_companies(FRAMES_DIR, args.news_limit)))
     return 0
 

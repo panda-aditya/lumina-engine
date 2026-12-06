@@ -74,7 +74,7 @@ This caches, under `backend/data/`:
 - per-company monthly totals from SEC's quarterly insider-trade datasets (2009 onward, about 1 GB to download, a few MB kept);
 - the FRED regime series;
 - FINRA's month-end short interest (December 2017 on, about 2 minutes);
-- GDELT news tone for the 600 largest companies (about an hour; GDELT allows one request every 5 seconds, and an interrupted run resumes from its last save, every 10 companies).
+- GDELT news tone for the 600 largest companies (about an hour; GDELT allows one request every 5 seconds, and it saves every 5 companies and when stopped, and a rerun resumes from there).
 
 The app doesn't need any of it: the daily ingestion stores the regime series and the equity risk premium it uses. The tests that use it: `python -m evaluation.erp`, `python -m evaluation.signals` and `python -m evaluation.returns` ([sentiment.md](sentiment.md)).
 
