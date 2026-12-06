@@ -185,6 +185,12 @@ export default function ControlPanel({
   onVisitorKeyChange,
 }: ControlPanelProps) {
   const [draftTicker, setDraftTicker] = useState(ticker);
+  // A ticker set from outside (a link's ?ticker=) replaces the draft.
+  const [shownTicker, setShownTicker] = useState(ticker);
+  if (ticker !== shownTicker) {
+    setShownTicker(ticker);
+    setDraftTicker(ticker);
+  }
   const { data: configStatus } = useSWR(STATIC_MODE ? null : "config-status", () => fetchConfigStatus(), {
     refreshInterval: 60_000,
   });
@@ -211,56 +217,85 @@ export default function ControlPanel({
     >
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-ink">Assumptions</h2>
-        <motion.span
-          animate={{ opacity: isRecalculating ? 1 : 0.3 }}
-          transition={{ duration: 0.2 }}
-          className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide"
-          style={{ color: "var(--color-accent-a)" }}
-        >
+        {!STATIC_MODE && (
           <motion.span
-            animate={isRecalculating ? { scale: [1, 1.4, 1] } : { scale: 1 }}
-            transition={{ duration: 1, repeat: isRecalculating ? Infinity : 0 }}
-            className="h-1.5 w-1.5 rounded-full"
-            style={{ backgroundColor: "var(--color-accent-a)" }}
-          />
-          Live
-        </motion.span>
+            animate={{ opacity: isRecalculating ? 1 : 0.3 }}
+            transition={{ duration: 0.2 }}
+            className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide"
+            style={{ color: "var(--color-accent-a)" }}
+          >
+            <motion.span
+              animate={isRecalculating ? { scale: [1, 1.4, 1] } : { scale: 1 }}
+              transition={{
+                duration: 1,
+                repeat: isRecalculating ? Infinity : 0,
+              }}
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: "var(--color-accent-a)" }}
+            />
+            Live
+          </motion.span>
+        )}
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-1.5">
-        <label htmlFor="ticker" className="text-xs text-muted">
-          Ticker Symbol
-        </label>
-        <div className="flex gap-2">
-          <input
-            id="ticker"
-            value={draftTicker}
-            onChange={(e) => setDraftTicker(e.target.value.toUpperCase())}
-            className="font-data min-w-0 flex-1 rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-ink outline-none transition-colors focus:border-[var(--color-accent-a)]"
-            placeholder="DDOG"
-            maxLength={10}
-            spellCheck={false}
-            autoComplete="off"
-          />
-          <button
-            type="submit"
-            className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-ink disabled:opacity-40"
-            disabled={!draftTicker.trim() || draftTicker.trim() === ticker}
-          >
-            Value
-          </button>
+      {STATIC_MODE ? (
+        <div className="mt-4 flex flex-col gap-1.5">
+          <span id="company-label" className="text-xs text-muted">
+            Company
+          </span>
+          <div role="group" aria-labelledby="company-label" className="flex flex-wrap gap-1.5">
+            {(snapshotIndex?.tickers ?? []).map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={t === ticker}
+                onClick={() => onTickerSubmit(t)}
+                className={`font-data rounded-full border px-3 py-1 text-xs transition-colors ${
+                  t === ticker
+                    ? "border-transparent bg-primary text-primary-ink"
+                    : "border-border bg-canvas text-ink hover:border-[var(--color-accent-a)]"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
         </div>
-        <span className="text-[11px] text-muted">Press Enter to load. CIK resolves automatically.</span>
-      </form>
+      ) : (
+        <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-1.5">
+          <label htmlFor="ticker" className="text-xs text-muted">
+            Ticker Symbol
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="ticker"
+              value={draftTicker}
+              onChange={(e) => setDraftTicker(e.target.value.toUpperCase())}
+              className="font-data min-w-0 flex-1 rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-ink outline-none transition-colors focus:border-[var(--color-accent-a)]"
+              placeholder="DDOG"
+              maxLength={10}
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-ink disabled:opacity-40"
+              disabled={!draftTicker.trim() || draftTicker.trim() === ticker}
+            >
+              Value
+            </button>
+          </div>
+          <span className="text-[11px] text-muted">Press Enter to load. CIK resolves automatically.</span>
+        </form>
+      )}
 
       {STATIC_MODE ? (
         <div className="mt-4 rounded-lg border border-border bg-canvas px-3 py-2.5 text-[11px] leading-snug text-muted">
           <div className="font-medium uppercase tracking-wide">Static snapshot</div>
           <p className="mt-1">
             Valued at default assumptions when this site was built
-            {snapshotIndex ? ` (${snapshotIndex.generated_at.slice(0, 10)})` : ""}; sliders are estimated in your
-            browser.
-            {snapshotIndex ? ` Tickers: ${snapshotIndex.tickers.join(", ")}.` : ""}
+            {snapshotIndex ? ` (${snapshotIndex.generated_at.slice(0, 10)})` : ""}; moving a slider estimates the change
+            in your browser. Run the app with its backend to value any US filer.
           </p>
         </div>
       ) : (

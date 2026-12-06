@@ -33,7 +33,11 @@ function Card({
   isEstimate: boolean;
 }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="card rounded-2xl px-5 py-4">
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="card rounded-2xl px-4 py-4 sm:px-5"
+    >
       <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">{label}</div>
       <div className="font-data mt-2 text-2xl font-semibold text-ink">
         {isEstimate && <span className="text-muted">~</span>}
@@ -62,14 +66,15 @@ export default function MetricsGrid({
     Math.abs(wacc.beta - wacc.reported_beta) > 1e-9 ? ` (reported ${wacc.reported_beta.toFixed(2)})` : "";
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
       <Card
         label="Value per Share"
         value={formatPrice(animatedValue)}
         caption={
           <>
             Gordon growth {formatPrice(crossCheck.gordon_growth_value_per_share)} · at a{" "}
-            {crossCheck.exit_multiple_assumed.toFixed(1)}x revenue exit {formatPrice(crossCheck.exit_multiple_value_per_share)}
+            {crossCheck.exit_multiple_assumed.toFixed(1)}x revenue exit{" "}
+            {formatPrice(crossCheck.exit_multiple_value_per_share)}
           </>
         }
         isEstimate={isEstimate}

@@ -16,22 +16,16 @@
  *
  * The ticker is committed on Enter (not on every keystroke), so typing
  * "MSFT" doesn't spend market-data quota on "M" and "MS" along the way.
+ * It is kept in the address (?ticker=MSFT), so a link opens on that company.
  */
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { motion } from "framer-motion";
 import Dashboard from "@/components/Dashboard";
-import {
-  ApiError,
-  STATIC_MODE,
-  fetchSnapshotIndex,
-  fetchValuation,
-  loadVisitorKey,
-  saveVisitorKey,
-} from "@/lib/api";
+import { ApiError, STATIC_MODE, fetchSnapshotIndex, fetchValuation, loadVisitorKey, saveVisitorKey } from "@/lib/api";
 import { computeOptimisticPreview } from "@/lib/preview";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { AssumptionInputs } from "@/types";
@@ -57,6 +51,15 @@ export default function Home() {
   const [chosenTicker, setTicker] = useState(STATIC_MODE ? "" : "DDOG");
   const { data: snapshotIndex } = useSWR(STATIC_MODE ? "snapshot-index" : null, () => fetchSnapshotIndex());
   const ticker = chosenTicker || snapshotIndex?.tickers[0] || "";
+
+  useEffect(() => {
+    // The address is state outside React (and absent from the prerendered
+    // page), so it is read once after mounting.
+    const fromAddress = new URLSearchParams(window.location.search).get("ticker")?.trim().toUpperCase();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (fromAddress) setTicker(fromAddress);
+  }, []);
+
   const [assumptions, setAssumptions] = useState<AssumptionInputs>(DEFAULT_ASSUMPTIONS);
   const debouncedAssumptions = useDebouncedValue(assumptions, 300);
   // A visitor's own market-data key, for when the backend has none (lib/api.ts).
@@ -101,6 +104,9 @@ export default function Home() {
     const normalized = next.trim().toUpperCase();
     if (!normalized || normalized === ticker) return;
     setTicker(normalized);
+    const address = new URL(window.location.href);
+    address.searchParams.set("ticker", normalized);
+    window.history.replaceState(null, "", address);
     // Company-specific defaults belong to the old company: start fresh.
     setAssumptions(DEFAULT_ASSUMPTIONS);
   }

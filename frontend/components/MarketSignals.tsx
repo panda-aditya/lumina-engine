@@ -20,7 +20,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { formatCompactCurrency, formatPercent } from "@/lib/format";
+import { formatCompactCurrency, formatOrdinal, formatPercent } from "@/lib/format";
 import { MarketSignals as Signals, SentimentMode } from "@/types";
 
 interface MarketSignalsProps {
@@ -128,17 +128,23 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
 
       {signals.regime.length > 0 && (
         <div className="mt-5">
-          <div className="text-[11px] uppercase tracking-wide text-muted">Market regime (context only)</div>
+          <div className="text-[11px] uppercase tracking-wide text-muted">
+            Market regime (context only) · percentile since 2009
+          </div>
           <table className="mt-2 w-full text-sm">
             <tbody>
               {signals.regime.map((r) => (
                 <tr key={r.series} className="border-t border-border first:border-t-0">
                   <td className="py-1.5 pr-2 text-ink">{r.label}</td>
-                  <td className="font-data py-1.5 pr-2 text-right text-ink">{formatRegimeValue(r.value, r.unit)}</td>
-                  <td className={`py-1.5 text-right text-xs ${READING_TONE[r.reading] ?? "text-muted"}`}>
+                  <td className="font-data whitespace-nowrap py-1.5 pr-2 text-right text-ink">
+                    {formatRegimeValue(r.value, r.unit)}
+                  </td>
+                  <td
+                    className={`whitespace-nowrap py-1.5 text-right text-xs ${READING_TONE[r.reading] ?? "text-muted"}`}
+                  >
                     {r.reading}
                     {r.percentile !== null && (
-                      <span className="text-muted"> · {Math.round(r.percentile * 100)}th pct since 2009</span>
+                      <span className="text-muted"> · {formatOrdinal(Math.round(r.percentile * 100))} pct</span>
                     )}
                   </td>
                 </tr>

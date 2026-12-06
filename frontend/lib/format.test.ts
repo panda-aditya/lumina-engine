@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { formatCompactCurrency, formatPercent, formatPrice, formatShares, formatSignedPercent } from "@/lib/format";
+import {
+  formatCompactCurrency,
+  formatOrdinal,
+  formatPercent,
+  formatPrice,
+  formatShares,
+  formatSignedPercent,
+} from "@/lib/format";
 
 describe("format", () => {
   it("formats prices, including negative values", () => {
@@ -20,5 +27,23 @@ describe("format", () => {
     expect(formatSignedPercent(0.05)).toBe("+5.0%");
     expect(formatShares(14.72e9)).toBe("14.72B");
     expect(formatShares(375e6)).toBe("375.0M");
+  });
+
+  it("formats ordinals, including the teens", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 59, 100, 101, 111].map(formatOrdinal)).toEqual([
+      "1st",
+      "2nd",
+      "3rd",
+      "4th",
+      "11th",
+      "12th",
+      "13th",
+      "21st",
+      "22nd",
+      "59th",
+      "100th",
+      "101st",
+      "111th",
+    ]);
   });
 });

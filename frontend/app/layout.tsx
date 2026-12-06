@@ -17,7 +17,8 @@ const robotoMono = Roboto_Mono({
 
 export const metadata: Metadata = {
   title: "Lumina Engine",
-  description: "Cohort-driven MRR trajectory, CAPM WACC, and Monte Carlo DCF valuation for public SaaS equities.",
+  description:
+    "Free-cash-flow DCF valuations built from SEC filings, with a market-implied reverse DCF and a Monte Carlo range.",
 };
 
 export default function RootLayout({

@@ -3,7 +3,7 @@
 ## Starting up
 1. Start the backend: `uvicorn main:app --reload --port 8000` from `backend/`.
 2. Start the frontend: `npm run dev` from `frontend/`.
-3. Open http://localhost:3000, type a ticker and press Enter.
+3. Open http://localhost:3000, type a ticker and press Enter. The address keeps the ticker (`?ticker=MSFT`), so a link opens on that company.
 
 ## Reading the dashboard
 
@@ -55,7 +55,7 @@ Moving a slider shows an instant estimate (marked "~"). It comes from the backen
 
 ## The GitHub Pages site
 
-The published static site ([deployment.md](deployment.md)) has no backend. It shows a fixed list of tickers, valued at default assumptions after the last US close (the panel shows when and which). Slider moves there are estimates from the snapshot's sensitivities, marked "~", and aren't confirmed by a backend. Run the full app for any other ticker or for exact recomputation.
+The published static site ([deployment.md](deployment.md)) has no backend. It shows a fixed list of tickers, valued at default assumptions after the last US close: pick one with the company buttons (the panel shows when the snapshot was built). Slider moves there are estimates from the snapshot's sensitivities, marked "~", and aren't confirmed by a backend. Run the full app for any other ticker or for exact recomputation.
 
 ## Interpreting results
 - Demo-mode numbers are illustrative only. Don't treat them as an opinion on any company.

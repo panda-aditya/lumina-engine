@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ValuationResponse } from "@/types";
 import { useAnimatedNumber } from "@/hooks/useAnimatedNumber";
 import { formatPrice as formatCurrency } from "@/lib/format";
+import { STATIC_MODE } from "@/lib/api";
 import ThemeToggle from "@/components/ThemeToggle";
 
 interface HeroProps {
@@ -43,12 +44,18 @@ export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstim
   };
   const activeReason = confirmed?.demo_mode.market_data_reason ?? confirmed?.demo_mode.financials_reason ?? null;
   const onlyRateIsDemo =
-    confirmed && confirmed.demo_mode.risk_free_rate && !confirmed.demo_mode.financials && !confirmed.demo_mode.market_data;
+    confirmed &&
+    confirmed.demo_mode.risk_free_rate &&
+    !confirmed.demo_mode.financials &&
+    !confirmed.demo_mode.market_data;
   const demoMessage = onlyRateIsDemo
     ? `Live filings and prices · risk-free rate is a ${(confirmed.wacc.risk_free_rate * 100).toFixed(1)}% placeholder (FRED unavailable)`
-    : activeReason
-      ? demoReasonMessages[activeReason] ?? "Demo data active"
-      : "Demo data active";
+    : STATIC_MODE
+      ? "Demo data — this site was built without live data for this company"
+      : activeReason
+        ? (demoReasonMessages[activeReason] ?? "Demo data active")
+        : "Demo data active";
+  const liveMessage = STATIC_MODE ? "Snapshot of SEC EDGAR filings + market data" : "Live SEC EDGAR + market data";
 
   return (
     <div className="hero-atmosphere rounded-b-[2.5rem] px-4 pb-14 pt-5 sm:px-8 sm:pt-6">
@@ -92,7 +99,7 @@ export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstim
           className="mx-auto inline-flex items-center gap-2 rounded-full border border-border bg-card-veil px-3.5 py-1.5 text-xs text-muted"
         >
           <span className={`h-1.5 w-1.5 rounded-full ${anyDemoData ? "bg-[var(--color-accent-c)]" : "bg-positive"}`} />
-          {anyDemoData ? demoMessage : "Live SEC EDGAR + market data"}
+          {anyDemoData ? demoMessage : liveMessage}
           {confirmed && ` · Monte Carlo, ${confirmed.monte_carlo.n_trials.toLocaleString()} trials`}
         </motion.div>
 
@@ -113,14 +120,15 @@ export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstim
                 {isEstimate && <span className="text-muted">~</span>}
                 {formatCurrency(animatedValue)}
               </h1>
-              <p className={`font-data mt-3 text-lg font-medium ${marginColorClass}`}>
+              <p className={`font-data mt-3 text-base font-medium sm:text-lg ${marginColorClass}`}>
                 {animatedMargin >= 0 ? "+" : ""}
                 {animatedMargin.toFixed(1)}% vs. current price of {formatCurrency(confirmed.company_current_price)}
               </p>
               {confirmed.price_as_of_date && (
                 <p className="mt-1.5 text-xs text-muted">
-                  Price as of {confirmed.price_as_of_date} — Alpha Vantage&apos;s free tier reflects the latest daily
-                  close, not real-time intraday data.
+                  {STATIC_MODE
+                    ? `Price is the daily close on ${confirmed.price_as_of_date}, the latest when this site was built.`
+                    : `Price as of ${confirmed.price_as_of_date} — Alpha Vantage's free tier reflects the latest daily close, not real-time intraday data.`}
                 </p>
               )}
             </motion.div>
@@ -135,8 +143,8 @@ export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstim
                 Know what it&apos;s really worth.
               </h1>
               <p className="mx-auto mt-4 max-w-xl text-base text-muted">
-                A free-cash-flow DCF built from a company&apos;s own SEC filings, with a market-implied
-                reverse DCF and a Monte Carlo range — for US-listed operating companies.
+                A free-cash-flow DCF built from a company&apos;s own SEC filings, with a market-implied reverse DCF and
+                a Monte Carlo range — for US-listed operating companies.
               </p>
             </motion.div>
           )}
@@ -152,7 +160,7 @@ export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstim
             href="#pipeline"
             className="hover-glow rounded-full bg-primary px-6 py-2.5 text-sm font-medium text-primary-ink"
           >
-            {confirmed ? "View pipeline" : "Enter a ticker below"} &rarr;
+            {confirmed ? "View pipeline" : STATIC_MODE ? "Pick a company below" : "Enter a ticker below"} &rarr;
           </a>
           <a href="#distribution" className="underline-hover text-sm font-medium text-muted hover:text-ink">
             See distribution

@@ -77,17 +77,13 @@ export default function FanChart({ fanChart, currentPrice, monteCarlo, projectio
         <div>
           <h2 className="text-sm font-semibold text-ink">Monte Carlo Value Distribution</h2>
           <p className="mt-1 text-[11px] text-muted">
-            {monteCarlo.n_trials.toLocaleString()} scenarios of the {projectionYears}-year DCF, varying near-term
-            growth (σ {formatPercent(monteCarlo.growth_sd)}), target margin (σ {formatPercent(monteCarlo.margin_sd)}),
-            beta (σ {monteCarlo.beta_sd.toFixed(2)}) and terminal growth (σ{" "}
-            {formatPercent(monteCarlo.terminal_growth_sd, 2)})
+            {monteCarlo.n_trials.toLocaleString()} scenarios of the {projectionYears}-year DCF, varying near-term growth
+            (σ {formatPercent(monteCarlo.growth_sd)}), target margin (σ {formatPercent(monteCarlo.margin_sd)}), beta (σ{" "}
+            {monteCarlo.beta_sd.toFixed(2)}) and terminal growth (σ {formatPercent(monteCarlo.terminal_growth_sd, 2)})
           </p>
         </div>
         <div className="shrink-0 text-right">
-          <motion.div
-            animate={{ opacity: isEstimate ? 0.7 : 1 }}
-            className="font-data text-2xl font-semibold text-ink"
-          >
+          <motion.div animate={{ opacity: isEstimate ? 0.7 : 1 }} className="font-data text-2xl font-semibold text-ink">
             {isEstimate && <span className="text-muted">~</span>}
             {formatCurrency(animatedP50)}
           </motion.div>
@@ -95,7 +91,7 @@ export default function FanChart({ fanChart, currentPrice, monteCarlo, projectio
         </div>
       </div>
 
-      <div className="mt-5" style={{ height: 300 }}>
+      <div className="mt-5" style={{ height: 160 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} layout="vertical" margin={{ top: 8, right: 16, bottom: 8, left: 8 }}>
             <XAxis
@@ -119,6 +115,7 @@ export default function FanChart({ fanChart, currentPrice, monteCarlo, projectio
               fillOpacity={0.08}
               isAnimationActive
               animationDuration={500}
+              radius={[6, 0, 0, 6]}
             />
             <Bar
               dataKey="inner"

@@ -3,8 +3,8 @@
  *
  * Browser smoke test of the static site (the GitHub Pages build): serves
  * ./out under the given base path, loads the page in Chromium and checks
- * that a valuation renders, the market-signal toggle works and nothing
- * throws. Build first with NEXT_PUBLIC_STATIC_SNAPSHOTS=1 and snapshots in
+ * that a valuation renders, the market-signal toggle works, the company
+ * buttons and ?ticker= links switch companies, and nothing throws. Build first with NEXT_PUBLIC_STATIC_SNAPSHOTS=1 and snapshots in
  * public/snapshots (backend: python -m scripts.build_snapshots --demo).
  *
  * Usage: node scripts/smoke.mjs [basePath]   (default /lumina-engine)
@@ -46,6 +46,18 @@ try {
   await page.getByText("Static snapshot").waitFor();
   await page.getByRole("radio", { name: "Inform only" }).click();
   await page.getByRole("radio", { name: "Inform only", checked: true }).waitFor();
+
+  const index = JSON.parse(await readFile(join(root, "snapshots", "index.json"), "utf-8"));
+  if (index.tickers.length > 1) {
+    const [first, second] = index.tickers;
+    await page.getByRole("button", { name: second, exact: true }).click();
+    await page.getByRole("button", { name: second, pressed: true }).waitFor();
+    await page.getByText(`(${second})`, { exact: false }).first().waitFor();
+    if (!page.url().includes(`ticker=${second}`)) throw new Error(`address not updated: ${page.url()}`);
+
+    await page.goto(`${origin}${basePath}/?ticker=${first}`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: first, pressed: true }).waitFor();
+  }
   if (errors.length) throw new Error(`page errors: ${errors.join("; ")}`);
   console.log("smoke test passed");
 } finally {

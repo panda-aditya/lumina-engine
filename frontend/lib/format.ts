@@ -31,3 +31,10 @@ export function formatShares(value: number): string {
   if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
   return `${(value / 1e6).toFixed(1)}M`;
 }
+
+/** 1 -> "1st", 22 -> "22nd", 13 -> "13th" */
+export function formatOrdinal(n: number): string {
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  return `${n}${{ 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th"}`;
+}
