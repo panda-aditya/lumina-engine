@@ -17,6 +17,7 @@ import numpy as np
 
 from base_rates import BaseRateTable, load_base_rates, market_multiple
 from demo_data import demo_financial_history, demo_market_snapshot
+from erp import ErpEstimate
 from financial_models import (
     DEFAULT_DEBT_WEIGHT,
     DEFAULT_EQUITY_RISK_PREMIUM,
@@ -32,6 +33,7 @@ from schemas import (
     CompanyDefaults,
     CompanyMetrics,
     DemoModeFlags,
+    EquityRiskPremium,
     FanChartPoint,
     HistoricalFinancials,
     MarketExpectations,
@@ -64,6 +66,7 @@ from valuation_engine import (
     run_dcf,
     solve_implied_near_term_growth,
     solve_implied_target_margin,
+    value_per_share,
     yoy_growth_rates,
 )
 
@@ -146,7 +149,11 @@ def model_defaults(
 
 
 def market_signals(
-    financials: FinancialHistory, defaults: ModelDefaults, mode: str, regime: Sequence[RegimeValue]
+    financials: FinancialHistory,
+    defaults: ModelDefaults,
+    mode: str,
+    regime: Sequence[RegimeValue],
+    erp: ErpEstimate | None = None,
 ) -> MarketSignals:
     readings = []
     for value in regime:
@@ -175,6 +182,14 @@ def market_signals(
         growth_without_market=defaults.growth_without_market,
         growth_with_market=defaults.growth_with_market,
         applied=defaults.market_applied,
+        equity_risk_premium=EquityRiskPremium(
+            constant=DEFAULT_EQUITY_RISK_PREMIUM,
+            published=erp.published if erp else None,
+            published_as_of=erp.published_as_of if erp else None,
+            nowcast=erp.value if erp else None,
+            as_of=erp.as_of if erp else None,
+            applied=erp is not None and mode != "inform",
+        ),
         regime=readings,
     )
 
@@ -267,10 +282,12 @@ def build_valuation(
     risk_free_rate_is_demo: bool,
     request: ValuationRequest,
     regime: Sequence[RegimeValue] = (),
+    erp: ErpEstimate | None = None,
 ) -> ValuationResponse:
     """Runs the full valuation. Raises `ValuationInputError` when the data
     can't support one. `regime`: the latest market-regime readings, shown
-    for context."""
+    for context. `erp`: the market's implied equity risk premium, used in
+    "apply" mode (the constant otherwise, or without one)."""
     financials, market = reconcile_sources(financials, market)
     warnings = list(financials.warnings)
     if market.stale_reason and not market.is_demo_data:
@@ -326,10 +343,12 @@ def build_valuation(
     equity_market_value = market.price * shares.shares
     debt_weight = market_debt_weight(equity_market_value, debt) if balance else DEFAULT_DEBT_WEIGHT
     cost_of_debt = pre_tax_cost_of_debt(risk_free_rate)
+    erp_applied = erp is not None and request.sentiment_mode != "inform"
+    equity_risk_premium = erp.value if erp is not None and erp_applied else DEFAULT_EQUITY_RISK_PREMIUM
     wacc = calculate_wacc(
         risk_free_rate,
         beta,
-        DEFAULT_EQUITY_RISK_PREMIUM,
+        equity_risk_premium,
         debt_weight=debt_weight,
         cost_of_debt=cost_of_debt,
         tax_rate=DEFAULT_TAX_RATE,
@@ -364,7 +383,7 @@ def build_valuation(
         company,
         DiscountRateSpec(
             risk_free_rate=risk_free_rate,
-            equity_risk_premium=DEFAULT_EQUITY_RISK_PREMIUM,
+            equity_risk_premium=equity_risk_premium,
             debt_weight=debt_weight,
             cost_of_debt=cost_of_debt,
             tax_rate=DEFAULT_TAX_RATE,
@@ -382,6 +401,12 @@ def build_valuation(
         company, market.price, near_term_growth, terminal_growth, wacc.wacc, years
     )
     sens = compute_sensitivities(company, near_term_growth, target_margin, terminal_growth, wacc.wacc, years)
+    # d(WACC)/d(ERP) = beta x the equity weight; WACC moves are central-differenced like the sliders.
+    wacc_step = 0.0025
+    wacc_slope = (
+        value_per_share(company, near_term_growth, target_margin, terminal_growth, wacc.wacc + wacc_step, years)
+        - value_per_share(company, near_term_growth, target_margin, terminal_growth, wacc.wacc - wacc_step, years)
+    ) / (2 * wacc_step)
 
     # --- Presentation ------------------------------------------------------
     market_ev = equity_market_value + debt + minority - cash
@@ -518,7 +543,8 @@ def build_valuation(
             near_term_growth=sens.near_term_growth,
             target_fcf_margin=sens.target_margin,
             terminal_growth=sens.terminal_growth,
+            equity_risk_premium=wacc_slope * beta * wacc.equity_weight,
         ),
-        market_signals=market_signals(financials, defaults, request.sentiment_mode, regime),
+        market_signals=market_signals(financials, defaults, request.sentiment_mode, regime, erp),
         data_warnings=warnings,
     )

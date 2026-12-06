@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta
 
 from cache import TTLCache
 from demo_data import DEMO_RISK_FREE_RATE, demo_financial_history, demo_market_snapshot
+from erp import ERP_SERIES, NOWCAST_SERIES, ErpEstimate, load_nowcast, nowcast
 from http_utils import install_redaction
 from jobs.ingest import (
     MACRO_MAX_AGE,
@@ -40,6 +41,7 @@ from jobs.ingest import (
     Providers,
     is_stale,
     refresh_company,
+    refresh_erp,
     refresh_macro,
     refresh_market,
     refresh_ticker_map,
@@ -68,6 +70,7 @@ class ExternalData:
     risk_free_rate: float
     risk_free_rate_is_demo: bool
     regime: tuple[RegimeValue, ...] = ()
+    erp: ErpEstimate | None = None
 
 
 class DataService:
@@ -242,10 +245,38 @@ class DataService:
                 out.append(RegimeValue(series_id, value, day, sorted(v for _, v in history)))
         return tuple(out)
 
+    def equity_risk_premium(self) -> ErpEstimate | None:
+        """Damodaran's latest implied ERP, moved by the changes since it was
+        published in the series `erp.NOWCAST_SERIES` (which `market_regime`
+        and `risk_free_rate` keep fresh). None when none is stored."""
+        damodaran = self.providers.damodaran
+
+        def needed() -> bool:
+            return self._needs_fetch(self.repo.series_fetched_at(ERP_SERIES), MACRO_MAX_AGE)
+
+        if damodaran is not None and needed():
+            self._attempt(f"macro:{ERP_SERIES}", needed, lambda: refresh_erp(self.repo, damodaran, self._now()))
+        published = self.repo.latest_observation(ERP_SERIES)
+        if published is None:
+            return None
+        at_publication, latest = {}, {}
+        for series_id in NOWCAST_SERIES:
+            before = self.repo.observation_on(series_id, published.date)
+            current = self.repo.latest_observation(series_id)
+            if before is not None and current is not None:
+                at_publication[series_id] = before
+                latest[series_id] = (current.date, current.value)
+        return nowcast(
+            published.value, published.date, at_publication, latest, load_nowcast(), today=self._now().date()
+        )
+
     def load(self, ticker: str, cik: str, market_key: str | None = None) -> ExternalData:
         """All sources, concurrently (only first-time fetches are slow)."""
         financials = self._executor.submit(self.financials, cik)
         market = self._executor.submit(self.market, ticker, market_key)
         regime = self._executor.submit(self.market_regime)
         rate, rate_is_demo = self.risk_free_rate()
-        return ExternalData(financials.result(), market.result(), rate, rate_is_demo, regime.result())
+        regime_values = regime.result()
+        return ExternalData(
+            financials.result(), market.result(), rate, rate_is_demo, regime_values, self.equity_risk_premium()
+        )

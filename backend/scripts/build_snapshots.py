@@ -57,6 +57,7 @@ def snapshot(ticker: str, data: ExternalData) -> dict[str, object]:
             data.risk_free_rate_is_demo,
             ValuationRequest(sentiment_mode=mode),
             regime=data.regime,
+            erp=data.erp,
         ).model_dump(mode="json")
         for mode in SENTIMENT_MODES
     }

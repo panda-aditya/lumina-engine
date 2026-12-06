@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import main
+from api import deps
 from base_rates import load_base_rates, market_multiple
 from data_service import ExternalData
 from demo_data import demo_financial_history, demo_market_snapshot
@@ -26,8 +27,8 @@ def client(monkeypatch) -> TestClient:
         price, shares, beta = MARKET[ticker]
         return ExternalData(load_history(cik), market_snapshot(price, shares, beta), 0.042, False)
 
-    monkeypatch.setattr(main, "load_external_data", fake_load)
-    monkeypatch.setattr(main, "resolve_cik", lambda t: TICKERS.get(t.upper()))
+    monkeypatch.setattr(deps, "load_external_data", fake_load)
+    monkeypatch.setattr(deps, "resolve_cik", lambda t: TICKERS.get(t.upper()))
     return TestClient(main.app)
 
 
@@ -151,8 +152,8 @@ def test_s4_upstream_errors_are_not_echoed(monkeypatch) -> None:
     def boom(ticker, cik, **_):
         raise RuntimeError("https://www.alphavantage.co/query?apikey=SECRET123 exploded")
 
-    monkeypatch.setattr(main, "load_external_data", boom)
-    monkeypatch.setattr(main, "resolve_cik", lambda t: MICROSOFT)
+    monkeypatch.setattr(deps, "load_external_data", boom)
+    monkeypatch.setattr(deps, "resolve_cik", lambda t: MICROSOFT)
     response = TestClient(main.app).post("/api/valuation/MSFT", json={})
     assert response.status_code == 502
     assert "SECRET123" not in response.text and "exploded" not in response.text
@@ -173,7 +174,7 @@ def test_terminal_growth_too_close_to_wacc_is_422(client: TestClient, monkeypatc
     assert client.post("/api/valuation/WMT", json={"terminal_growth": 0.05}).status_code == 200  # WACC ~7.3%
     # With a 0.3 beta, WACC is ~5.8%: less than one point above 5% terminal growth.
     monkeypatch.setattr(
-        main,
+        deps,
         "load_external_data",
         lambda t, c, **_: ExternalData(load_history(c), market_snapshot(100.0, 7.97e9, 0.3), 0.042, False),
     )
@@ -184,11 +185,11 @@ def test_terminal_growth_too_close_to_wacc_is_422(client: TestClient, monkeypatc
 
 def test_mixed_demo_and_live_sources_switch_to_matched_demo(monkeypatch) -> None:
     monkeypatch.setattr(
-        main,
+        deps,
         "load_external_data",
         lambda t, c, **_: ExternalData(load_history(c), market_snapshot(1.0, 1.0, is_demo=True), 0.042, True),
     )
-    monkeypatch.setattr(main, "resolve_cik", lambda t: MICROSOFT)
+    monkeypatch.setattr(deps, "resolve_cik", lambda t: MICROSOFT)
     body = TestClient(main.app).post("/api/valuation/MSFT", json={}).json()
     demo = body["demo_mode"]
     assert demo["financials"] and demo["market_data"]
@@ -200,11 +201,11 @@ def test_mixed_demo_and_live_sources_switch_to_matched_demo(monkeypatch) -> None
 def test_share_count_after_a_split_uses_market_data(monkeypatch) -> None:
     history = load_history(NVIDIA)
     monkeypatch.setattr(
-        main,
+        deps,
         "load_external_data",
         lambda t, c, **_: ExternalData(history, market_snapshot(18.0, history.diluted_shares * 10, 1.8), 0.042, False),
     )
-    monkeypatch.setattr(main, "resolve_cik", lambda t: NVIDIA)
+    monkeypatch.setattr(deps, "resolve_cik", lambda t: NVIDIA)
     body = TestClient(main.app).post("/api/valuation/NVDA", json={}).json()
     assert body["pipeline"]["shares_source"] == "market_data"
     assert body["pipeline"]["diluted_shares"] == pytest.approx(history.diluted_shares * 10)
@@ -212,7 +213,7 @@ def test_share_count_after_a_split_uses_market_data(monkeypatch) -> None:
 
 
 def test_config_reports_booleans_only(monkeypatch) -> None:
-    monkeypatch.setattr(main, "settings", replace(main.settings, alpha_vantage_api_key="SECRET123", fred_api_key=""))
+    monkeypatch.setattr(deps, "settings", replace(deps.settings, alpha_vantage_api_key="SECRET123", fred_api_key=""))
     response = TestClient(main.app).get("/api/config")
     assert response.json() == {"alpha_vantage_configured": True, "fred_configured": False}
     assert "SECRET123" not in response.text
@@ -230,7 +231,7 @@ def stored_service(monkeypatch, repo, providers, clock):
 
     run_ingestion(repo, providers, list(TICKERS), now=clock)
     service = DataService(repo, providers, refresh_on_request=False, now=clock, clock=clock.monotonic)
-    monkeypatch.setattr(main, "_data_service", service)
+    monkeypatch.setattr(deps, "_data_service", service)
     providers.sec.calls.clear()
     providers.market.calls.clear()
     providers.fred.calls.clear()

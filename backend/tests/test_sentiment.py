@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 import data_service
 import main
+from api import deps
 from base_rates import MULTIPLE_CLIP, load_base_rates, market_multiple
 from data_service import ExternalData
 from jobs.base_rates import Observation, attach_multiples, fit_table, public_float_at
@@ -209,8 +210,8 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> list:
         calls.append(market_key)
         return ExternalData(load_history(cik), market_snapshot(230.0, 15e9), 0.042, False)
 
-    monkeypatch.setattr(main, "load_external_data", fake_load)
-    monkeypatch.setattr(main, "resolve_cik", lambda t: APPLE)
+    monkeypatch.setattr(deps, "load_external_data", fake_load)
+    monkeypatch.setattr(deps, "resolve_cik", lambda t: APPLE)
     return calls
 
 
@@ -228,7 +229,7 @@ def test_a_visitor_key_is_passed_for_the_request_only(captured: list) -> None:
 
 def test_cors_allows_the_key_header() -> None:
     client = TestClient(main.app)
-    origin = next(iter(main.settings.frontend_origins))
+    origin = next(iter(deps.settings.frontend_origins))
     preflight = client.options(
         "/api/valuation/AAPL",
         headers={

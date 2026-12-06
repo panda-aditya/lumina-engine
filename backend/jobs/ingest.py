@@ -33,9 +33,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from erp import ERP_SERIES
 from http_utils import install_redaction
 from providers.alphavantage import AlphaVantageProvider
 from providers.base import NO_API_KEY, RATE_LIMITED, ProviderError
+from providers.damodaran import DamodaranProvider
 from providers.fred import FREDProvider
 from providers.sec import SECProvider
 from settings import Settings
@@ -52,6 +54,7 @@ MACRO_MAX_AGE = timedelta(hours=12)
 
 # FRED series -> publication lag in days (when an observation becomes public).
 MACRO_SERIES: dict[str, int] = {"DGS10": 1, "BAA10Y": 1, "VIXCLS": 1, "T10Y2Y": 1}
+ERP_LAG_DAYS = 3
 MACRO_HISTORY_START = "2000-01-01"
 # Re-request a few recent days on each run, in case late values arrive.
 MACRO_OVERLAP = timedelta(days=10)
@@ -85,6 +88,7 @@ class Providers:
     sec: SECProvider
     market: AlphaVantageProvider
     fred: FREDProvider
+    damodaran: DamodaranProvider | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings, repo: Repository, now: Callable[[], datetime] = utcnow) -> Providers:
@@ -95,6 +99,7 @@ class Providers:
             sec=SECProvider(settings.sec_user_agent),
             market=AlphaVantageProvider(settings.alpha_vantage_api_key, quota=alpha_vantage_quota),
             fred=FREDProvider(settings.fred_api_key),
+            damodaran=DamodaranProvider(),
         )
 
 
@@ -140,6 +145,14 @@ def refresh_macro(repo: Repository, fred: FREDProvider, series_id: str, now: dat
     observations = fred.observations(series_id, start=start)
     return repo.upsert_observations(
         series_id, observations, source="fred", fetched_at=now, publication_lag_days=MACRO_SERIES.get(series_id, 1)
+    )
+
+
+def refresh_erp(repo: Repository, damodaran: DamodaranProvider, now: datetime) -> int:
+    """Damodaran's monthly implied ERP; each month's figure is posted in the
+    first days of that month."""
+    return repo.upsert_observations(
+        ERP_SERIES, damodaran.implied_erp(), source="damodaran", fetched_at=now, publication_lag_days=ERP_LAG_DAYS
     )
 
 
@@ -283,6 +296,16 @@ def run_ingestion(
                         result.note = "stopped: no_api_key"
                         return
                     result.fail(series_id, exc)
+            damodaran = providers.damodaran
+            if damodaran is not None:
+                if not force and not is_stale(repo.series_fetched_at(ERP_SERIES), MACRO_MAX_AGE, now()):
+                    result.skipped += 1
+                else:
+                    try:
+                        refresh_erp(repo, damodaran, now())
+                        result.ok += 1
+                    except ProviderError as exc:
+                        result.fail(ERP_SERIES, exc)
 
         results.append(_record(repo, "macro", now, macro))
 

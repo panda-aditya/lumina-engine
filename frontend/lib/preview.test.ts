@@ -61,6 +61,23 @@ describe("defaultGrowth", () => {
     expect(resolveAssumptions(inform, withSignals).near_term_growth).toBe(0.12);
     expect(computeOptimisticPreview(withSignals, inform).baseCaseValuePerShare).toBeCloseTo(100 - 150 * 0.08);
   });
+
+  it("also moves the equity risk premium back to the constant in inform mode", () => {
+    const withPremium = {
+      ...withSignals,
+      wacc: { equity_risk_premium: 0.04 },
+      sensitivities: { ...confirmed.sensitivities, equity_risk_premium: -900 },
+      market_signals: {
+        ...withSignals.market_signals,
+        equity_risk_premium: { constant: 0.055, nowcast: 0.04, applied: true },
+      },
+    } as unknown as ValuationResponse;
+    const inform: AssumptionInputs = { ...DEFAULTS, sentiment_mode: "inform" };
+    expect(computeOptimisticPreview(withPremium, inform).baseCaseValuePerShare).toBeCloseTo(
+      100 - 150 * 0.08 - 900 * 0.015,
+    );
+    expect(computeOptimisticPreview(withPremium, DEFAULTS).isEstimate).toBe(false);
+  });
 });
 
 describe("computeOptimisticPreview", () => {

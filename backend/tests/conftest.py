@@ -10,6 +10,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -154,9 +155,11 @@ class FakeProviders:
     sec: FakeSEC = field(default_factory=FakeSEC)
     market: FakeMarket = field(default_factory=FakeMarket)
     fred: FakeFRED = field(default_factory=FakeFRED)
+    damodaran: Any = None  # no implied ERP unless a test supplies one (see test_erp.py)
 
     def total_calls(self) -> int:
-        return len(self.sec.calls) + len(self.market.calls) + len(self.fred.calls)
+        extra = len(self.damodaran.calls) if self.damodaran is not None else 0
+        return len(self.sec.calls) + len(self.market.calls) + len(self.fred.calls) + extra
 
 
 @pytest.fixture

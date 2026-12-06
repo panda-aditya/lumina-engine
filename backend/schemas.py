@@ -250,6 +250,9 @@ class Sensitivities(BaseModel):
     near_term_growth: float
     target_fcf_margin: float
     terminal_growth: float
+    equity_risk_premium: float = Field(
+        0.0, description="Through the cost of equity (beta x equity weight of the WACC)."
+    )
 
 
 class RegimeReading(BaseModel):
@@ -260,6 +263,21 @@ class RegimeReading(BaseModel):
     as_of: str
     percentile: float | None = Field(description="Share of trading days since 2009 with a lower value (0-1).")
     reading: str = Field(description="Where today's value sits in that history, e.g. 'calm', 'normal', 'wide'.")
+
+
+class EquityRiskPremium(BaseModel):
+    """The market's price of risk (roadmap channel A)."""
+
+    constant: float = Field(description="The fixed premium used without market signals.")
+    published: float | None = Field(
+        description="Damodaran's implied equity risk premium for the S&P 500, as last published (monthly)."
+    )
+    published_as_of: str | None
+    nowcast: float | None = Field(
+        description="The published value moved by the changes since in credit spread, 10-year yield and VIX."
+    )
+    as_of: str | None = Field(description="Date of the latest input to the nowcast.")
+    applied: bool = Field(description="True when the nowcast is the premium in the discount rate.")
 
 
 class MarketSignals(BaseModel):
@@ -276,6 +294,7 @@ class MarketSignals(BaseModel):
         description="The same, also conditioned on the market multiple (None without a public float)."
     )
     applied: bool = Field(description="True when the market multiple set the default near-term growth.")
+    equity_risk_premium: EquityRiskPremium
     regime: list[RegimeReading] = Field(
         description="Market regime readings, for context only: they didn't improve forecasts, so change nothing."
     )

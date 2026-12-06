@@ -6,12 +6,15 @@
  * - The market multiple: public float / revenue from the latest 10-K. It
  *   passed an out-of-sample test, so in "apply" mode it moves the default
  *   near-term growth; the panel shows the growth with and without it.
+ * - The equity risk premium: Damodaran's market-implied premium, nowcast
+ *   to today. In "apply" mode it replaces the fixed 5.5% in the discount
+ *   rate.
  * - The market regime (credit spread, VIX, yield curve, from FRED): shown
  *   for context only. It made forecasts worse in testing, so it never
  *   changes the valuation, and the panel says so.
  *
- * The toggle switches between "apply" and "inform"; it only matters when
- * near-term growth is left at its default.
+ * The toggle switches between "apply" and "inform". The growth part only
+ * matters when near-term growth is left at its default.
  */
 
 "use client";
@@ -45,6 +48,8 @@ function formatRegimeValue(value: number, unit: string): string {
 export default function MarketSignals({ signals, mode, onModeChange, growthIsUserSet }: MarketSignalsProps) {
   const effect =
     signals.growth_with_market === null ? null : signals.growth_with_market - signals.growth_without_market;
+  const erp = signals.equity_risk_premium;
+  const erpUsed = erp?.applied && erp.nowcast !== null ? erp.nowcast : erp?.constant;
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card rounded-2xl p-6">
@@ -72,7 +77,7 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
         improved forecasts in out-of-sample tests can change the valuation.
       </p>
 
-      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-border bg-canvas p-4">
           <div className="text-[11px] uppercase tracking-wide text-muted">Market value / revenue</div>
           <div className="font-data mt-1 text-3xl font-semibold text-ink">
@@ -101,10 +106,23 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
                 } ${(Math.abs(effect) * 100).toFixed(1)} pp${signals.applied ? "" : " (not applied)"}.`}
           </div>
         </div>
+        {erp && erpUsed !== undefined && (
+          <div className="rounded-xl border border-border bg-canvas p-4">
+            <div className="text-[11px] uppercase tracking-wide text-muted">Equity risk premium</div>
+            <div className="font-data mt-1 text-3xl font-semibold text-ink">{formatPercent(erpUsed)}</div>
+            <div className="mt-1 text-[11px] text-muted">
+              {erp.nowcast === null
+                ? "Fixed premium: no market-implied figure is stored."
+                : `Market-implied ${formatPercent(erp.nowcast)} (Damodaran, ${erp.published_as_of}, moved to ${
+                    erp.as_of
+                  }); fixed alternative ${formatPercent(erp.constant)}${erp.applied ? "" : " (in use)"}.`}
+            </div>
+          </div>
+        )}
       </div>
       {growthIsUserSet && (
         <p className="mt-2 text-[11px] text-accent-c">
-          You set near-term growth yourself, so the mode changes nothing.
+          You set near-term growth yourself, so the mode changes only the equity risk premium.
         </p>
       )}
 

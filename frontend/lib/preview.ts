@@ -11,7 +11,10 @@
  *   value ≈ confirmed value + Σ sensitivity_i × (slider_i − confirmed_i)
  *
  * It is exact for the target margin (value is linear in it) and a close
- * approximation for small growth and terminal-growth moves. Every
+ * approximation for small growth and terminal-growth moves. Switching the
+ * market-signal mode moves the default growth and the equity risk premium;
+ * the premium's effect is first-order too, so it is only a rough estimate
+ * until the backend answers. Every
  * previewed figure is flagged `isEstimate` so the UI marks it with "~".
  * The baseline is the response's own `assumptions`, so a stale response
  * can never be shown as if it matched the current sliders.
@@ -46,6 +49,18 @@ export function defaultGrowth(inputs: AssumptionInputs, confirmed: ValuationResp
     : signals.growth_without_market;
 }
 
+/** How far the equity risk premium moves when the requested market-signal
+ * mode differs from the confirmed one: the market's nowcast in "apply"
+ * mode, the constant in "inform" mode. */
+export function equityRiskPremiumShift(inputs: AssumptionInputs, confirmed: ValuationResponse): number {
+  const signals = confirmed.market_signals;
+  const signal = signals?.equity_risk_premium;
+  const mode = inputs.sentiment_mode ?? "apply";
+  if (!signal || mode === signals.mode) return 0;
+  const target = mode === "apply" && signal.nowcast !== null ? signal.nowcast : signal.constant;
+  return target - confirmed.wacc.equity_risk_premium;
+}
+
 /** Slider values with unset (null) assumptions filled in from the company's defaults. */
 export function resolveAssumptions(inputs: AssumptionInputs, confirmed: ValuationResponse): ResolvedAssumptions {
   return {
@@ -74,6 +89,7 @@ export function computeOptimisticPreview(confirmed: ValuationResponse, inputs: A
     near_term_growth: raw.near_term_growth - applied.near_term_growth,
     target_fcf_margin: raw.target_fcf_margin - applied.target_fcf_margin,
     terminal_growth: raw.terminal_growth - applied.terminal_growth,
+    equity_risk_premium: equityRiskPremiumShift(inputs, confirmed),
   };
   const isEstimate = Object.values(deltas).some((d) => Math.abs(d) > EPSILON);
   if (!isEstimate) return { ...unchanged, isEstimate: false };
@@ -82,7 +98,8 @@ export function computeOptimisticPreview(confirmed: ValuationResponse, inputs: A
   const shift =
     s.near_term_growth * deltas.near_term_growth +
     s.target_fcf_margin * deltas.target_fcf_margin +
-    s.terminal_growth * deltas.terminal_growth;
+    s.terminal_growth * deltas.terminal_growth +
+    (s.equity_risk_premium ?? 0) * deltas.equity_risk_premium;
 
   return {
     baseCaseValuePerShare: confirmed.base_case_value_per_share + shift,

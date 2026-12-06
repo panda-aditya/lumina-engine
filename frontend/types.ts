@@ -163,6 +163,19 @@ export interface Sensitivities {
   near_term_growth: number;
   target_fcf_margin: number;
   terminal_growth: number;
+  /** Through the cost of equity. */
+  equity_risk_premium: number;
+}
+
+/** The market's price of risk: Damodaran's implied ERP, nowcast to today. */
+export interface EquityRiskPremium {
+  constant: number;
+  published: number | null;
+  published_as_of: string | null;
+  nowcast: number | null;
+  as_of: string | null;
+  /** True when the nowcast is the premium in the discount rate. */
+  applied: boolean;
 }
 
 export interface RegimeReading {
@@ -184,6 +197,7 @@ export interface MarketSignals {
   growth_without_market: number;
   growth_with_market: number | null;
   applied: boolean;
+  equity_risk_premium: EquityRiskPremium;
   /** Context only: these didn't improve forecasts, so they change nothing. */
   regime: RegimeReading[];
 }

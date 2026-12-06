@@ -1,0 +1,88 @@
+{
+ "description": "Nowcast of Damodaran's implied ERP: last published value (percent) plus coefficient x change since its date, for each series. Written by python -m evaluation.erp.",
+ "generated_at": "2026-12-06",
+ "fitted_through": "2026-12-01",
+ "evaluated_from": "2012-01-01",
+ "months_evaluated": 179,
+ "coefficients": {
+  "BAA10Y": 0.2887,
+  "DGS10": 0.0107,
+  "VIXCLS": 0.0253
+ },
+ "mae_pp": {
+  "constant": 0.672,
+  "expanding_mean": 0.655,
+  "last_published": 0.209,
+  "spread_mapping": 0.543,
+  "nowcast": 0.161
+ },
+ "nowcast_better_years": 15,
+ "years": 15,
+ "by_year_mae_pp": {
+  "2012": {
+   "last_published": 0.263,
+   "nowcast": 0.185
+  },
+  "2013": {
+   "last_published": 0.183,
+   "nowcast": 0.158
+  },
+  "2014": {
+   "last_published": 0.16,
+   "nowcast": 0.114
+  },
+  "2015": {
+   "last_published": 0.238,
+   "nowcast": 0.168
+  },
+  "2016": {
+   "last_published": 0.132,
+   "nowcast": 0.062
+  },
+  "2017": {
+   "last_published": 0.113,
+   "nowcast": 0.094
+  },
+  "2018": {
+   "last_published": 0.223,
+   "nowcast": 0.199
+  },
+  "2019": {
+   "last_published": 0.226,
+   "nowcast": 0.124
+  },
+  "2020": {
+   "last_published": 0.242,
+   "nowcast": 0.165
+  },
+  "2021": {
+   "last_published": 0.282,
+   "nowcast": 0.246
+  },
+  "2022": {
+   "last_published": 0.402,
+   "nowcast": 0.341
+  },
+  "2023": {
+   "last_published": 0.199,
+   "nowcast": 0.168
+  },
+  "2024": {
+   "last_published": 0.153,
+   "nowcast": 0.148
+  },
+  "2025": {
+   "last_published": 0.125,
+   "nowcast": 0.107
+  },
+  "2026": {
+   "last_published": 0.182,
+   "nowcast": 0.14
+  }
+ },
+ "latest_published": {
+  "date": "2026-12-01",
+  "erp_pct": 3.97
+ },
+ "spread_mapping_lambda": 0.819
+}

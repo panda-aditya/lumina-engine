@@ -322,6 +322,18 @@ class Repository:
             row["series_id"], row["date"], row["value"], row["available_at"], from_iso(row["fetched_at"])
         )
 
+    def observation_on(self, series_id: str, day: str) -> float | None:
+        """The value of the latest observation dated on or before `day`."""
+        row = (
+            self._connect()
+            .execute(
+                "SELECT value FROM macro_observations WHERE series_id = ? AND date <= ? ORDER BY date DESC LIMIT 1",
+                (series_id, day),
+            )
+            .fetchone()
+        )
+        return None if row is None else float(row[0])
+
     def observation_history(self, series_id: str, since: str) -> list[tuple[str, float]]:
         """(date, value) pairs from `since` on, in date order."""
         rows = (
