@@ -487,6 +487,19 @@ def revenue_first_filed(data: dict[str, Any]) -> dict[str, str]:
 # --- Entry point -------------------------------------------------------------
 
 
+def _fiscal_year_label(end: str, latest_end: str, latest_fy: int | None) -> int:
+    """The fiscal-year label of the period ending `end`, counted back from
+    the latest period. The latest period's `fy` comes from the 10-K where it
+    was the current year, so it follows the company's own convention (a
+    year ending in January can be labelled either year). Earlier periods'
+    own `fy` can't be trusted: a year before an IPO is first reported as a
+    comparative in a later 10-K, and carries that 10-K's `fy`. A missing or
+    implausible `fy` falls back to the period's calendar year."""
+    latest_year = _parse_date(latest_end).year
+    anchor = latest_fy if latest_fy is not None and abs(latest_fy - latest_year) <= 1 else latest_year
+    return int(anchor) - round((_parse_date(latest_end) - _parse_date(end)).days / 365.25)
+
+
 def parse_company_facts(data: dict[str, Any], max_years: int = DEFAULT_MAX_HISTORY_YEARS) -> FinancialHistory | None:
     """Parses a `companyfacts` JSON document. Returns None when there is no
     usable annual revenue history at all."""
@@ -516,7 +529,7 @@ def parse_company_facts(data: dict[str, Any], max_years: int = DEFAULT_MAX_HISTO
             break
         newer = revenue[kept[-1]].value
         if newer / revenue[end].value > _STRUCTURAL_BREAK_RATIO:
-            year = revenue[end].fiscal_year or _parse_date(end).year
+            year = _fiscal_year_label(end, ends[-1], revenue[ends[-1]].fiscal_year)
             warnings.append(
                 f"Revenue history truncated before FY{year}: a {newer / revenue[end].value:.1f}x jump to the next "
                 "year looks like a change in reporting scope rather than growth."
@@ -525,12 +538,7 @@ def parse_company_facts(data: dict[str, Any], max_years: int = DEFAULT_MAX_HISTO
         kept.append(end)
     ends = sorted(kept)
 
-    labels: list[int] = []
-    for end in ends:
-        label = revenue[end].fiscal_year or _parse_date(end).year
-        if labels and label <= labels[-1]:  # inconsistent `fy` metadata: fall back to the period's own year
-            label = max(_parse_date(end).year, labels[-1] + 1)
-        labels.append(int(label))
+    labels = [_fiscal_year_label(end, ends[-1], revenue[ends[-1]].fiscal_year) for end in ends]
 
     revenue_values = {end: revenue[end].value for end in ends}
     operating_income = _operating_income_by_end(facts, revenue_values)

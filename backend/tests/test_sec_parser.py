@@ -137,6 +137,34 @@ def test_c1_restatement_wins_but_year_label_comes_from_original_filing() -> None
     assert history.revenue[-1] == 155.0
 
 
+def test_years_before_an_ipo_keep_their_own_labels() -> None:
+    # A company listed in 2019: its first 10-K (FY2019) is also where FY2017
+    # and FY2018 first appear, as comparatives, so they carry fy=2019.
+    rows = [
+        _row(80.0, "2017-01-01", "2017-12-31", "2020-02-15", 2019),
+        _row(100.0, "2018-01-01", "2018-12-31", "2020-02-15", 2019),
+        _annual(130.0, 2019),
+        _annual(160.0, 2020),
+    ]
+    history = parse_company_facts(_doc(Revenues=rows))
+    assert history.period_ends == ["2017-12-31", "2018-12-31", "2019-12-31", "2020-12-31"]
+    assert history.fiscal_years == [2017, 2018, 2019, 2020]
+
+
+def test_fiscal_years_ending_in_january_keep_the_companys_convention() -> None:
+    # Retailers label the year ending January 2024 "fiscal 2024" (or 2023);
+    # the latest 10-K's fy decides, and earlier years count back from it.
+    rows = [
+        _row(90.0, "2021-02-01", "2022-01-31", "2022-03-20", 2022),
+        _row(95.0, "2022-02-01", "2023-01-31", "2023-03-20", 2023),
+        _row(99.0, "2023-02-01", "2024-01-31", "2024-03-20", 2024),
+    ]
+    assert parse_company_facts(_doc(Revenues=rows)).fiscal_years == [2022, 2023, 2024]
+    for row in rows:
+        row["fy"] -= 1
+    assert parse_company_facts(_doc(Revenues=rows)).fiscal_years == [2021, 2022, 2023]
+
+
 def test_utility_revenue_tag_after_a_switch() -> None:
     # Xcel Energy: Revenues through FY2018, then only RegulatedAndUnregulatedOperatingRevenue.
     doc = _doc(
