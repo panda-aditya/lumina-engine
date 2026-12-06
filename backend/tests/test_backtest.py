@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from base_rates import BaseRates, BaseRateTable, load_base_rates
 from evaluation.backtest import (
     Observation,
     _vintage,
@@ -86,7 +87,7 @@ def test_future_filings_cannot_change_past_forecasts(tmp_path: Path) -> None:
         vintages, _ = load_vintages(repo, APPLE, "2018-01-01")
         rows = []
         for i in range(len(vintages)):
-            rows += origin_observations(member(APPLE), vintages, i, (1, 2, 3), n_trials=500)
+            rows += origin_observations(member(APPLE), vintages, i, (1, 2, 3), 500, load_base_rates())
         return [o for o in rows if o.origin_filed <= cutoff]
 
     before, after = observations(original), observations(rewritten)
@@ -99,8 +100,8 @@ def test_future_filings_cannot_change_past_forecasts(tmp_path: Path) -> None:
 def test_forecast_is_what_the_app_shows() -> None:
     history = load_history(APPLE)
     response = build_valuation("AAPL", history, market_snapshot(230.0, 15e9), 0.042, False, ValuationRequest())
-    fc = forecast(history)
-    assert fc.growth_anchor == pytest.approx(response.company_defaults.near_term_growth)
+    fc = forecast(history, load_base_rates().latest())
+    assert fc.growth_anchor == pytest.approx(response.metrics.growth_anchor)
     assert fc.projection_years == response.assumptions.projection_years
     assert fc.target_margin == pytest.approx(response.assumptions.target_fcf_margin)
     assert fc.growth_sd == pytest.approx(response.monte_carlo.growth_sd)
@@ -111,7 +112,7 @@ def test_forecast_is_what_the_app_shows() -> None:
     for h in (1, 3, 5):
         assert fc.growth[h - 1] == pytest.approx((projected[h - 1].revenue / base) ** (1 / h) - 1)
         assert fc.margin[h - 1] == pytest.approx(projected[h - 1].free_cash_flow / projected[h - 1].revenue)
-    assert fc.growth[0] == pytest.approx(fc.growth_anchor)  # the fade starts after year 1
+    assert fc.growth[0] == pytest.approx(response.company_defaults.near_term_growth)  # the fade starts after year 1
     assert np.all(fc.growth_quantiles[0] < fc.growth_quantiles[2])
 
 
@@ -173,7 +174,6 @@ def test_end_to_end_over_the_fixtures(tmp_path: Path) -> None:
     )
     assert overall["n"] == run.coverage["observations"]["revenue_growth_h1"]
     assert set(overall["baselines"]) == {"last_year", "historical_cagr", "anchor_flat", "zero"}
-    assert overall["baselines"]["anchor_flat"]["skill"] == pytest.approx(0.0)  # year 1 has no fade yet
     assert any(r["slice"] == "no longer listed" for r in records)
     assert "## Revenue growth" in render_summary(run, records)
 
@@ -184,3 +184,23 @@ def test_end_to_end_over_the_fixtures(tmp_path: Path) -> None:
     ).read_bytes()
     with gzip.open(tmp_path / "a" / "observations.csv.gz", "rt") as fh:
         assert len(fh.read().splitlines()) == len(run.observations) + 1
+
+
+def _table(as_of: int, intercept: float) -> BaseRateTable:
+    latest = load_base_rates().latest()
+    growth = tuple((intercept, slope) for _, slope in latest.growth)
+    return BaseRateTable(as_of, growth, latest.growth_scale, latest.margin, latest.margin_scale, {})
+
+
+def test_each_forecast_uses_the_base_rates_known_before_its_origin(tmp_path: Path) -> None:
+    """A forecast from FY t uses the table fitted on outcomes up to t-1,
+    never a later one."""
+    rates = BaseRates(tables=tuple(_table(year, intercept=year / 1e4) for year in range(2017, 2026)))
+    vintages, _ = load_vintages(stored(tmp_path, APPLE), APPLE, "2018-01-01")
+    for i, origin in enumerate(vintages):
+        rows = origin_observations(member(APPLE), vintages, i, (1,), 200, rates)
+        if not rows:
+            continue
+        table = rates.as_of(origin.fiscal_year - 1)
+        assert table.as_of == origin.fiscal_year - 1
+        assert rows[0].model == pytest.approx(table.expected_growth(rows[0].growth_anchor, origin.history.revenue[-1]))

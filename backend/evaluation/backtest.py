@@ -9,12 +9,14 @@ For each company, and each fiscal year t from its 2018 fiscal year on:
 1. **Origin.** The forecast is made on the day FY t's revenue was first
    filed (its 10-K), from only the facts filed by that day: the store's
    as-of view (store/repository.py), parsed exactly as the app parses it.
-2. **Forecast.** The app's own defaults: the growth anchor, the adaptive
-   projection length, target margin = current margin, the default terminal
-   growth, and the app's Monte Carlo draws (`MonteCarloSimulator.draw`:
-   same trial count, same seed) for the P10/P50/P90 of annualized revenue
-   growth and of the FCF margin 1-5 years out. Revenue and margins don't
-   depend on the discount rate, so no market data is needed.
+2. **Forecast.** The app's own defaults (`valuation_service.model_defaults`)
+   with the base-rate table as of fiscal year t-1 (base_rates.py: fitted
+   only on outcomes known by then): near-term growth, the adaptive
+   projection length, the target margin, the default terminal growth, and
+   the app's Monte Carlo draws (`MonteCarloSimulator.draw`: same trial
+   count, same seed) for the P10/P50/P90 of annualized revenue growth and
+   of the FCF margin 1-5 years out. Revenue and margins don't depend on the
+   discount rate, so no market data is needed.
 3. **Realized.** Each later year as first published: year k's growth is
    k's revenue over k-1's, both from k's own 10-K, so a prior year that was
    later restated (a divestiture, an accounting change) is compared on the
@@ -27,6 +29,7 @@ For each company, and each fiscal year t from its 2018 fiscal year on:
 Usage (from backend/):
     python -m evaluation.backtest --fetch    # fetch companyfacts for the universe into the eval DB, then run
     python -m evaluation.backtest            # run from what's stored
+    python -m evaluation.backtest --half dev # one fixed half of the universe (dev or confirm)
 """
 
 from __future__ import annotations
@@ -47,6 +50,7 @@ from typing import Any
 
 import numpy as np
 
+from base_rates import BaseRates, BaseRateTable, load_base_rates
 from demo_data import DEMO_RISK_FREE_RATE
 from evaluation.universe import UNIVERSE_CSV, UniverseMember, load_universe
 from financial_models import (
@@ -59,17 +63,8 @@ from monte_carlo import DiscountRateSpec, MonteCarloSimulator, UncertaintySpec, 
 from schemas import ValuationRequest
 from sec_parser import FinancialHistory, parse_company_facts, revenue_first_filed
 from store.repository import Repository, to_iso
-from valuation_engine import (
-    CompanyInputs,
-    compute_adaptive_projection_years,
-    compute_fcf_profile,
-    compute_growth_anchor,
-    compute_growth_volatility,
-    compute_historical_revenue_cagr,
-    compute_margin_volatility,
-    default_target_margin,
-    run_dcf,
-)
+from valuation_engine import CompanyInputs, compute_fcf_profile, compute_historical_revenue_cagr, run_dcf
+from valuation_service import model_defaults
 
 logger = logging.getLogger("evaluation.backtest")
 
@@ -112,6 +107,21 @@ GROWTH_BUCKETS = (
 )
 # Consecutive fiscal years: 52/53-week years and small year-end shifts.
 _ANNUAL_GAP_DAYS = (330, 400)
+
+HALF_SEED = 2026
+HALVES = ("dev", "confirm")
+
+
+def universe_half(members: Sequence[UniverseMember], half: str) -> list[UniverseMember]:
+    """One of two fixed, seeded halves of the universe. A model change is
+    developed on "dev"; "confirm" is run once at the end, to check the
+    choices made while looking at dev results carry over."""
+    if half not in HALVES:
+        raise ValueError(f"half must be one of {HALVES}")
+    ordered = sorted(members, key=lambda m: m.cik)
+    order = np.random.default_rng(HALF_SEED).permutation(len(ordered))
+    picked = order[: len(ordered) // 2] if half == "dev" else order[len(ordered) // 2 :]
+    return [ordered[i] for i in sorted(picked)]
 
 
 # --- Vintages: each fiscal year as first published ------------------------------
@@ -189,9 +199,9 @@ class Forecast:
     projection_years: int
     starting_margin: float
     target_margin: float
-    generic_margin: bool
+    base_rate_margin: bool
     """True when the company isn't FCF-positive and the target margin is the
-    model's generic default (`default_target_margin`)."""
+    base rate (`valuation_engine.default_target_margin`)."""
     growth_sd: float
     margin_sd: float
     growth: np.ndarray
@@ -204,25 +214,25 @@ class Forecast:
     """(3, H): P10, P50, P90 of the margin."""
 
 
-def forecast(history: FinancialHistory, max_horizon: int = max(HORIZONS), n_trials: int = N_TRIALS) -> Forecast:
+def forecast(
+    history: FinancialHistory, table: BaseRateTable, max_horizon: int = max(HORIZONS), n_trials: int = N_TRIALS
+) -> Forecast:
     """What the app would have shown for this history with default
-    assumptions (see valuation_service.build_valuation)."""
+    assumptions and this base-rate table (see valuation_service.build_valuation)."""
     revenue = history.revenue
     profile = compute_fcf_profile(history, treat_sbc_as_expense=TREAT_SBC_AS_EXPENSE)
-    anchor = compute_growth_anchor(revenue)
-    target, margin_source = default_target_margin(profile.current_margin)
+    defaults = model_defaults(revenue, profile, table)
+    growth, target, years = defaults.near_term_growth, defaults.target_margin, defaults.projection_years
     start = profile.current_margin if profile.current_margin is not None else target
-    years = compute_adaptive_projection_years(anchor)
     if years < max_horizon:
         raise ValueError(f"projection window ({years} years) is shorter than the horizon ({max_horizon})")
     uncertainty = UncertaintySpec(
-        growth_sd=compute_growth_volatility(revenue),
-        margin_sd=margin_uncertainty(start, target, compute_margin_volatility(profile.margins)),
+        growth_sd=defaults.growth_sd, margin_sd=margin_uncertainty(target, target, defaults.margin_sd)
     )
     company = CompanyInputs(base_revenue=revenue[-1], starting_margin=start, net_cash=0.0, shares=1.0)
-    base = run_dcf(company, anchor, target, TERMINAL_GROWTH, BACKTEST_WACC, years)
+    base = run_dcf(company, growth, target, TERMINAL_GROWTH, BACKTEST_WACC, years)
     draws = MonteCarloSimulator(company, BACKTEST_DISCOUNT, beta=1.0, years=years).draw(
-        n_trials, anchor, target, TERMINAL_GROWTH, uncertainty, seed=SEED
+        n_trials, growth, target, TERMINAL_GROWTH, uncertainty, seed=SEED
     )
     paths = run_dcf(company, draws.growth, draws.margin, draws.terminal, draws.wacc, years)
 
@@ -232,11 +242,11 @@ def forecast(history: FinancialHistory, max_horizon: int = max(HORIZONS), n_tria
         return (revenue_paths[:, :max_horizon] / company.base_revenue) ** (1.0 / h) - 1.0
 
     return Forecast(
-        growth_anchor=anchor,
+        growth_anchor=defaults.growth_anchor,
         projection_years=years,
         starting_margin=start,
         target_margin=target,
-        generic_margin=margin_source == "generic_default",
+        base_rate_margin=defaults.target_margin_source == "base_rate",
         growth_sd=uncertainty.growth_sd,
         margin_sd=uncertainty.margin_sd,
         growth=annualized(base.revenue)[0],
@@ -259,8 +269,8 @@ class Observation:
     origin_filed: str
     origin_fy: int
     growth_anchor: float
-    generic_margin: bool
-    """Whether the model's target margin was the generic default (not FCF-positive)."""
+    base_rate_margin: bool
+    """Whether the model's target margin was the base rate (not FCF-positive)."""
     quantity: str
     """"revenue_growth" (annualized from the origin to the horizon) or
     "fcf_margin" (in the horizon's year)."""
@@ -291,13 +301,18 @@ def realized_from(vintages: Sequence[Vintage], i: int, max_horizon: int) -> list
 
 
 def origin_observations(
-    member: UniverseMember, vintages: Sequence[Vintage], i: int, horizons: Sequence[int], n_trials: int
+    member: UniverseMember,
+    vintages: Sequence[Vintage],
+    i: int,
+    horizons: Sequence[int],
+    n_trials: int,
+    base_rates: BaseRates,
 ) -> list[Observation]:
     origin = vintages[i]
     realized = [r for r in realized_from(vintages, i, max(horizons)) if r[0] in horizons]
     if not realized:
         return []
-    fc = forecast(origin.history, max(horizons), n_trials)
+    fc = forecast(origin.history, base_rates.as_of(origin.fiscal_year - 1), max(horizons), n_trials)
     common = {
         "cik": member.cik,
         "company": member.name,
@@ -306,7 +321,7 @@ def origin_observations(
         "origin_filed": origin.filed,
         "origin_fy": origin.fiscal_year,
         "growth_anchor": fc.growth_anchor,
-        "generic_margin": fc.generic_margin,
+        "base_rate_margin": fc.base_rate_margin,
     }
     historical_cagr = compute_historical_revenue_cagr(origin.history.revenue)
     out = []
@@ -357,8 +372,10 @@ def run_backtest(
     *,
     horizons: Sequence[int] = HORIZONS,
     n_trials: int = N_TRIALS,
+    base_rates: BaseRates | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> BacktestRun:
+    base_rates = base_rates or load_base_rates()
     observations: list[Observation] = []
     skipped: Counter[str] = Counter()
     filers_by_year: Counter[int] = Counter()
@@ -381,7 +398,7 @@ def run_backtest(
             if len(origin.history.revenue) < 2:
                 skipped["origin_history_under_2_years"] += 1
                 continue
-            rows = origin_observations(member, vintages, i, horizons, n_trials)
+            rows = origin_observations(member, vintages, i, horizons, n_trials, base_rates)
             if not rows:
                 skipped["origin_nothing_realized_yet"] += 1
                 continue
@@ -415,6 +432,7 @@ def run_backtest(
             "terminal_growth": TERMINAL_GROWTH,
             "treat_sbc_as_expense": TREAT_SBC_AS_EXPENSE,
             "horizons": list(horizons),
+            "base_rate_tables": [t.as_of for t in base_rates.tables],
         },
     }
     return BacktestRun(observations, coverage)
@@ -472,8 +490,8 @@ def _slices(observations: Sequence[Observation]) -> Iterable[tuple[str, list[Obs
         yield f"anchor {name}", [o for o in observations if growth_bucket(o.growth_anchor) == name]
     for fy in sorted({o.origin_fy for o in observations}):
         yield f"origin FY{fy}", [o for o in observations if o.origin_fy == fy]
-    yield "own margin target", [o for o in observations if not o.generic_margin]
-    yield "generic margin target", [o for o in observations if o.generic_margin]
+    yield "own margin target", [o for o in observations if not o.base_rate_margin]
+    yield "base-rate margin target", [o for o in observations if o.base_rate_margin]
     yield "still listed", [o for o in observations if o.listed]
     yield "no longer listed", [o for o in observations if not o.listed]
 
@@ -640,8 +658,8 @@ def render_summary(run: BacktestRun, records: Sequence[dict[str, Any]]) -> str:
             ("By origin fiscal year", ("origin",), (1,)),
             ("Companies still listed vs. no longer listed", ("still", "no longer"), (1, 3)),
             (
-                "Own margin vs. the generic default target (not FCF-positive)",
-                ("own margin", "generic margin"),
+                "Own margin vs. the base-rate target (not FCF-positive)",
+                ("own margin", "base-rate margin"),
                 (1, 3, 5),
             ),
         ):
@@ -706,12 +724,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"Evaluation database (default {DEFAULT_DB})")
     parser.add_argument("--universe", type=Path, default=UNIVERSE_CSV, help="Universe CSV")
     parser.add_argument("--limit", type=int, help="Only the first N companies (a quick check)")
+    parser.add_argument("--half", choices=HALVES, help="Only one fixed half of the universe")
     parser.add_argument("--trials", type=int, default=N_TRIALS, help=f"Monte Carlo trials (default {N_TRIALS})")
     parser.add_argument("--out", type=Path, default=RESULTS_DIR, help=f"Results directory (default {RESULTS_DIR})")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    members = load_universe(args.universe)[: args.limit]
+    members = load_universe(args.universe)
+    if args.half:
+        members = universe_half(members, args.half)
+    members = members[: args.limit]
     args.db.parent.mkdir(parents=True, exist_ok=True)
     repo = Repository(args.db)
     if args.fetch:

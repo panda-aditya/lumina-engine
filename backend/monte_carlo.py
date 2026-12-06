@@ -7,11 +7,13 @@ that actually drive a DCF and values all of them at once with
 distribution and the headline number can't disagree about the math.
 
 Randomized per trial:
-- near-term revenue growth, with a spread from the company's own YoY growth
-  volatility (`compute_growth_volatility`);
-- the steady-state FCF margin, with a spread from the company's own
-  historical margin volatility, widened the further the target is from
-  today's margin;
+- near-term revenue growth, with the spread of what companies of the same
+  size, recent growth and growth volatility actually did next year
+  (`BaseRateTable.growth_sd`);
+- the steady-state FCF margin, with the spread of where companies of the
+  same size, margin and margin volatility were five years later
+  (`BaseRateTable.margin_sd`), widened when a user-set target is far from
+  the default;
 - beta (and through CAPM, WACC);
 - terminal growth.
 
@@ -41,12 +43,12 @@ class UncertaintySpec:
     terminal_growth_sd: float = 0.005
 
 
-def margin_uncertainty(starting_margin: float, target_margin: float, historical_sd: float) -> float:
-    """Spread of the target-margin draw: the company's own historical
-    margin volatility (`compute_margin_volatility`) plus a quarter of the
-    distance the margin has to travel, since holding today's margin is less
-    uncertain than assuming a large expansion or contraction."""
-    return historical_sd + 0.25 * abs(target_margin - starting_margin)
+def margin_uncertainty(default_margin: float, target_margin: float, base_sd: float) -> float:
+    """Spread of the target-margin draw: the base-rate spread around the
+    default target (`BaseRateTable.margin_sd`) plus a quarter of the
+    distance a user-set target is from that default, since a target the
+    company's peers rarely reached is more uncertain, not less."""
+    return base_sd + 0.25 * abs(target_margin - default_margin)
 
 
 @dataclass(frozen=True)

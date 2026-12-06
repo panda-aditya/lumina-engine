@@ -10,7 +10,6 @@ import pytest
 
 from sec_parser import BalanceSheet, FinancialHistory
 from valuation_engine import (
-    GENERIC_TARGET_MARGIN,
     CompanyInputs,
     compute_adaptive_projection_years,
     compute_fcf_profile,
@@ -213,10 +212,10 @@ def test_fcf_unavailable_when_nothing_is_reported() -> None:
     assert profile.current_margin is None
 
 
-def test_default_target_margin_holds_current_or_flags_generic() -> None:
-    assert default_target_margin(0.22) == (0.22, "current")
-    assert default_target_margin(-0.05) == (GENERIC_TARGET_MARGIN, "generic_default")
-    assert default_target_margin(None) == (GENERIC_TARGET_MARGIN, "generic_default")
+def test_default_target_margin_holds_current_or_uses_the_base_rate() -> None:
+    assert default_target_margin(0.22, 0.01) == (0.22, "current")
+    assert default_target_margin(-0.05, 0.01) == (0.01, "base_rate")
+    assert default_target_margin(None, 0.01) == (0.01, "base_rate")
 
 
 def test_adaptive_projection_years() -> None:

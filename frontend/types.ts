@@ -24,7 +24,7 @@ export type AssumptionInputs = Pick<
   "near_term_growth" | "target_fcf_margin" | "terminal_growth" | "treat_sbc_as_expense"
 >;
 
-export type AssumptionSource = "user" | "company_history" | "current" | "generic_default" | "adaptive" | "default";
+export type AssumptionSource = "user" | "base_rate" | "current" | "adaptive" | "default";
 
 export interface AppliedAssumptions {
   near_term_growth: number;
@@ -41,7 +41,7 @@ export interface AppliedAssumptions {
 export interface CompanyDefaults {
   near_term_growth: number;
   target_fcf_margin: number;
-  target_fcf_margin_source: "current" | "generic_default";
+  target_fcf_margin_source: "current" | "base_rate";
   projection_years: number;
 }
 

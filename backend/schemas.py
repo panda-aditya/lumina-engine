@@ -82,7 +82,7 @@ class DemoModeFlags(BaseModel):
     )
 
 
-AssumptionSource = Literal["user", "company_history", "current", "generic_default", "adaptive", "default"]
+AssumptionSource = Literal["user", "base_rate", "current", "adaptive", "default"]
 
 
 class AppliedAssumptions(BaseModel):
@@ -102,12 +102,14 @@ class AppliedAssumptions(BaseModel):
 
 class CompanyDefaults(BaseModel):
     """What each assumption defaults to for this company (so the UI can
-    offer a reset and show how far a user's setting is from the company's
-    own history)."""
+    offer a reset and show how far a user's setting is from the default).
+    Near-term growth is the base rate for companies of the same size and
+    recent growth; the target margin is today's margin, or the base rate
+    when the company isn't FCF-positive."""
 
     near_term_growth: float
     target_fcf_margin: float
-    target_fcf_margin_source: Literal["current", "generic_default"]
+    target_fcf_margin_source: Literal["current", "base_rate"]
     projection_years: int
 
 
@@ -127,8 +129,14 @@ class WACCBreakdown(BaseModel):
 class CompanyMetrics(BaseModel):
     recent_revenue_growth: float | None = Field(None, description="Latest fiscal year's YoY revenue growth.")
     historical_revenue_cagr: float
-    growth_anchor: float = Field(description="Recency-weighted average YoY growth: the default near-term growth.")
-    growth_volatility: float = Field(description="Std. dev. of YoY growth; the Monte Carlo growth spread.")
+    growth_anchor: float = Field(
+        description="Recency-weighted average YoY growth: the company's recent growth. The default near-term "
+        "growth is the base rate for companies with this recent growth and size (company_defaults)."
+    )
+    growth_volatility: float = Field(
+        description="Std. dev. of the company's YoY growth: one input of the Monte Carlo growth spread "
+        "(monte_carlo.growth_sd, from base rates)."
+    )
     current_fcf_margin: float | None = Field(None, description="Revenue-weighted over the last 3 fiscal years.")
     fcf_basis: str = Field(description="'cfo_capex_sbc', 'cfo_capex', 'nopat_proxy' or 'unavailable'.")
     rule_of_40: float | None = Field(None, description="(Recent growth + current FCF margin) x 100.")

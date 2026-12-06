@@ -37,7 +37,7 @@ Verify:
 ```powershell
 pytest
 ```
-Expect `184 passed`. The tests use recorded SEC filings, so they need no network or keys.
+Expect `199 passed`. The tests use recorded SEC filings, so they need no network or keys.
 
 Fill the data store (optional: the API also fetches any data it doesn't have on first use):
 ```powershell
@@ -58,6 +58,12 @@ Run the forecast backtest (optional; needs no keys):
 python -m evaluation.backtest --fetch
 ```
 This fetches the 300 evaluation companies' filings from SEC into `backend/data/evaluation.db` (about 5 minutes), separate from the app's store. It then rewrites `evaluation/results/`. See [evaluation-baseline.md](evaluation-baseline.md) for what it measures.
+
+Refit the base rates (optional; about once a year, when a new fiscal year's filings are in):
+```powershell
+python -m jobs.base_rates --fetch --refresh
+```
+This downloads SEC's XBRL frames into `backend/data/frames/` (about 15 MB) and rewrites `base_rates.json`, which the app reads for its default growth, margin and Monte Carlo spreads. The committed file works as it is. See [base-rates.md](base-rates.md).
 
 ## 3. Frontend
 In a second terminal:

@@ -4,6 +4,28 @@ All notable changes to Lumina Engine are documented here. Pre-1.0 development (b
 
 ## [Unreleased]
 
+### Phase 4, first part: base-rate defaults ([results](docs/base-rates.md))
+
+- **Default near-term growth is now a base rate**: the median next-year growth of US companies of the same size and recent growth, fitted on SEC filings since 2009 (`base_rates.py`). It replaces the company's recent growth taken at face value, which in the backtest did worse than assuming no growth. The recent growth (growth anchor) is still shown everywhere it was.
+- **Companies that aren't FCF-positive** default to the median margin five years later for companies of their size and margin, instead of a generic 15%. The data note says so.
+- **Monte Carlo spreads come from the same base rates.** Growth: from size, recent growth and the company's own growth volatility. Margin: from size, today's margin and its volatility, widened for a user-set target far from the default.
+- **`python -m jobs.base_rates --fetch`** fits the tables from SEC XBRL frames into the committed `base_rates.json`: one table per as-of year (2017–2025), each fitted only on outcomes known by then. The backtest gives each forecast the table it would have had.
+- **Backtest, chosen on one half of the universe and confirmed once on the other** (`--half dev|confirm`):
+  - revenue-growth error at 1 / 3 / 5 years fell from 15.5 / 10.7 / 7.4 to 13.4 / 8.3 / 6.0 points, now below zero growth at every horizon (13.9 / 9.5 / 7.9);
+  - P10–P90 coverage is 75% / 77% / 67% (was 64% / 61% / 54%);
+  - 5-year margin bias for companies that aren't FCF-positive fell from +16.8 to +3.0 points.
+- **Values change**, most for fast growers. On the test suite's recorded filings with synthetic prices, value per share moved:
+  - NVIDIA, 78% recent growth, default growth now 18%: 438 → 62;
+  - Datadog: 33.0 → 21.7;
+  - Microsoft: 221 → 164;
+  - Apple: 119.26 → 106.77 (the golden test's numbers are updated);
+  - Walmart: 28.0 → 26.8.
+- API:
+  - `near_term_growth_source` reports `base_rate` (was `company_history`);
+  - target-margin sources are `current` or `base_rate` (was `generic_default`);
+  - `metrics.growth_volatility` is now the company's own growth volatility, and the Monte Carlo spread is in `monte_carlo.growth_sd`.
+- Backend tests: 184 → 199.
+
 ### Phase 2: evaluation harness ([baseline](docs/evaluation-baseline.md))
 
 - **Evaluation universe** (`evaluation/universe.py`). 300 US non-financial operating companies with at least $1B of 2018 revenue, drawn from SEC data with a fixed seed by a rule set before any backtest. It includes the 108 since acquired or delisted. The universe is committed as `evaluation/universe_2018.csv`, with its selection log.

@@ -19,7 +19,7 @@ const confirmed = {
   ],
   assumptions: {
     near_term_growth: 0.2,
-    near_term_growth_source: "company_history",
+    near_term_growth_source: "base_rate",
     target_fcf_margin: 0.15,
     target_fcf_margin_source: "current",
     terminal_growth: 0.025,

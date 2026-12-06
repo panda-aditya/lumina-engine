@@ -76,8 +76,8 @@ Every field is optional. Leave an assumption `null` to use the company-specific 
 | Field | Range | Default | Meaning |
 |---|---|---|---|
 | `cik` | digits, ≤ 10 | resolved from the ticker | Override only if auto-resolution picks the wrong entity. |
-| `near_term_growth` | −0.5 – 1.5 | recency-weighted YoY revenue growth | Year-1 growth; fades linearly to `terminal_growth` by the last explicit year. |
-| `target_fcf_margin` | −0.5 – 0.8 | current FCF margin (last 3 FYs, revenue-weighted); a generic 15% if not FCF-positive | FCF margin reached in the last explicit year, moving linearly from today's. |
+| `near_term_growth` | −0.5 – 1.5 | the base rate: median next-year growth of companies of the same size and recent (recency-weighted) growth | Year-1 growth; fades linearly to `terminal_growth` by the last explicit year. |
+| `target_fcf_margin` | −0.5 – 0.8 | current FCF margin (last 3 FYs, revenue-weighted); if not FCF-positive, the base rate for its size and margin | FCF margin reached in the last explicit year, moving linearly from today's. |
 | `terminal_growth` | −0.01 – 0.05 | 0.025 | Perpetual growth after the explicit window. Must be at least 1 point below WACC. |
 | `projection_years` | 3 – 15 | 10 if growth ≥ 30%, 7 if ≥ 15%, else 5 | Explicit forecast length. |
 | `treat_sbc_as_expense` | bool | `true` | Deduct stock-based compensation from free cash flow. |
@@ -100,14 +100,14 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
     "market_data_reason": null, "financials_reason": null
   },
   "assumptions": {
-    "near_term_growth": 0.3041, "near_term_growth_source": "company_history",
+    "near_term_growth": 0.11, "near_term_growth_source": "base_rate",
     "target_fcf_margin": 0.05875, "target_fcf_margin_source": "current",
     "terminal_growth": 0.025,
     "projection_years": 10, "projection_years_source": "adaptive",
     "treat_sbc_as_expense": true, "n_trials": 5000
   },
   "company_defaults": {
-    "near_term_growth": 0.3041, "target_fcf_margin": 0.05875,
+    "near_term_growth": 0.11, "target_fcf_margin": 0.05875,
     "target_fcf_margin_source": "current", "projection_years": 10
   },
   "wacc": {
@@ -121,36 +121,36 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
     "growth_anchor": 0.3041, "growth_volatility": 0.2,
     "current_fcf_margin": 0.05875, "fcf_basis": "cfo_capex_sbc", "rule_of_40": 33.55
   },
-  "base_case_value_per_share": 33.03,
-  "implied_margin_of_safety": -0.7641,
+  "base_case_value_per_share": 21.69,
+  "implied_margin_of_safety": -0.845,
   "fan_chart": [
-    { "percentile": "P10", "value_per_share": 16.04 },
-    { "percentile": "P25", "value_per_share": 21.18 },
-    { "percentile": "P50", "value_per_share": 30.97 },
-    { "percentile": "P75", "value_per_share": 46.37 },
-    { "percentile": "P90", "value_per_share": 69.52 }
+    { "percentile": "P10", "value_per_share": 11.87 },
+    { "percentile": "P25", "value_per_share": 14.14 },
+    { "percentile": "P50", "value_per_share": 19.53 },
+    { "percentile": "P75", "value_per_share": 30.31 },
+    { "percentile": "P90", "value_per_share": 48.84 }
   ],
   "monte_carlo": {
     "n_trials": 5000, "n_valid": 5000,
-    "growth_sd": 0.2, "margin_sd": 0.03498, "beta_sd": 0.15, "terminal_growth_sd": 0.005
+    "growth_sd": 0.2495, "margin_sd": 0.05479, "beta_sd": 0.15, "terminal_growth_sd": 0.005
   },
   "pipeline": {
     "base_revenue": 3427158000, "base_fiscal_year": 2025,
-    "final_year_revenue": 15269467012, "starting_fcf_margin": 0.05875,
-    "final_year_fcf": 897031560, "projection_years": 10,
-    "pv_fcf": 3560625619, "terminal_value": 12028489556, "pv_terminal": 4577230478,
-    "terminal_value_share": 0.5625, "enterprise_value": 8137856096,
+    "final_year_revenue": 6563722348, "starting_fcf_margin": 0.05875,
+    "final_year_fcf": 385597355, "projection_years": 10,
+    "pv_fcf": 1920895215, "terminal_value": 5170558059, "pv_terminal": 1967565073,
+    "terminal_value_share": 0.506, "enterprise_value": 3888460289,
     "cash_and_investments": 5233587000, "total_debt": 986595000, "minority_interest": 0.0,
-    "balance_sheet_as_of": "2026-09-30", "equity_value": 12384848096,
+    "balance_sheet_as_of": "2026-09-30", "equity_value": 8135452289,
     "diluted_shares": 375014000, "shares_source": "sec_diluted", "shares_as_of": "2026-09-30"
   },
   "cross_check": {
-    "gordon_growth_value_per_share": 33.03,
-    "exit_multiple_value_per_share": 113.8, "exit_multiple_assumed": 6.0,
+    "gordon_growth_value_per_share": 21.69,
+    "exit_multiple_value_per_share": 56.41, "exit_multiple_assumed": 6.0,
     "current_market_enterprise_value": 48254968000,
     "current_market_ev_revenue_multiple": 14.08
   },
-  "market_expectations": { "implied_near_term_growth": 0.8398, "implied_target_margin": 0.4134 },
+  "market_expectations": { "implied_near_term_growth": 0.8398, "implied_target_margin": 0.9367 },
   "historical_financials": {
     "fiscal_years": [2024, 2025], "period_ends": ["2024-12-31", "2025-12-31"],
     "revenue": [2684275000, 3427158000], "operating_income": [54284000, -44373000],
@@ -160,20 +160,20 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
   "trajectory": [
     { "year_label": "2020", "revenue": 603466000, "free_cash_flow": 8834000, "is_projected": false },
     "…",
-    { "year_label": "2035E", "revenue": 15269467012, "free_cash_flow": 897031560, "is_projected": true }
+    { "year_label": "2035E", "revenue": 6563722348, "free_cash_flow": 385597355, "is_projected": true }
   ],
   "sensitivity_grid": [
-    { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 37.58 },
+    { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 23.67 },
     "… up to 25 cells"
   ],
-  "sensitivities": { "near_term_growth": 79.6, "target_fcf_margin": 301.6, "terminal_growth": 243.4 },
+  "sensitivities": { "near_term_growth": 40.9, "target_fcf_margin": 134.8, "terminal_growth": 106.9 },
   "data_warnings": []
 }
 ```
 
 ### Field notes
 
-- **`assumptions` vs. `company_defaults`.** `assumptions` holds what this response was computed with. `company_defaults` holds what each assumption defaults to for this company. Sources: `user`, `company_history`, `current`, `generic_default`, `adaptive`.
+- **`assumptions` vs. `company_defaults`.** `assumptions` holds what this response was computed with. `company_defaults` holds what each assumption defaults to for this company. Sources: `user`; `base_rate` (near-term growth always; the target margin when the company isn't FCF-positive; see [base-rates.md](base-rates.md)); `current` (today's FCF margin); `adaptive` (projection years); `default`.
 - **`implied_margin_of_safety`** = (`base_case_value_per_share` − price) / price. It is measured from the headline value, not from the Monte Carlo median.
 - **`fan_chart`** percentiles are `"P10"` … `"P90"` (upper-case). `monte_carlo` reports the spread of each randomized input.
 - **`pipeline`** is the whole calculation: revenue → FCF → PV of the forecast + PV of the terminal value = enterprise value → + cash and marketable securities − debt − minority interest = equity value → ÷ diluted shares. `shares_source` is `sec_diluted` (latest 10-K/10-Q diluted weighted average), `sec_cover_page` (after a likely split) or `market_data` (when the market's count differs from the filing by more than a split-sized factor).
@@ -182,7 +182,7 @@ Example: Datadog from its recorded SEC filings, with a synthetic $140 price and 
 - **`historical_financials.free_cash_flow`**: operating cash flow − capex − SBC (or without SBC, per the request); after-tax operating income when cash flows aren't reported; `null` when neither is. `metrics.fcf_basis` names the method used for the latest year.
 - **`sensitivity_grid`**: WACC ± 2 points × terminal growth ± 1 point. Cells where WACC is less than 1 point above terminal growth are omitted.
 - **`sensitivities`**: d(value per share)/d(assumption), per 1.0 of the assumption (divide by 100 for one percentage point). The dashboard uses them for its instant slider preview.
-- **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, a generic margin default, or a price that couldn't be refreshed (the stored price is used, and its date given).
+- **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, a base-rate margin default, or a price that couldn't be refreshed (the stored price is used, and its date given).
 
 ### Errors
 

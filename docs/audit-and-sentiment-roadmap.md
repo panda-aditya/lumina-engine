@@ -13,7 +13,7 @@ The short version: the current model has several correctness bugs that would dis
 
 ## Status
 
-**Phase 0 is done** (see [CHANGELOG.md](../CHANGELOG.md)). Findings C1–C10, S1–S4, M1, M4, M5 and M7 are fixed, each with a regression test, and the backend engineering items in §1.4 are addressed. M2 and M3 are partly done: the recency-weighted growth anchor and market-value debt weights are in; the base-rate growth fade and regime-driven ERP come with Phase 4. M6 is still open; M8 is closed by Phase 2. S5 (request-cost limits) matters only once the API is deployed publicly.
+**Phase 0 is done** (see [CHANGELOG.md](../CHANGELOG.md)). Findings C1–C10, S1–S4, M1, M4, M5 and M7 are fixed, each with a regression test, and the backend engineering items in §1.4 are addressed. M2 is done (the recency-weighted growth anchor in Phase 0, the size-bucket base rate in Phase 4's first part). M3 is partly done: market-value debt weights are in; regime-driven ERP comes with Phase 4's channel A. M6 is still open; M8 is closed by Phase 2. S5 (request-cost limits) matters only once the API is deployed publicly.
 
 **Phase 1 is done.** The modules:
 - `providers/`: one interface for SEC, Alpha Vantage and FRED, with rate limits, retries and typed failures;
@@ -54,6 +54,21 @@ Where Phase 2 differs from the plan:
 - Coverage is tested on revenue and margins only: testing value per share against later prices needs the price history planned for Phase 5.
 - Universe membership uses SEC's 2018 frames, which include revenue reported later. As a result, 14 companies that listed or were spun off after 2018 are included, entering at their first 10-K. This is disclosed in the report.
 - The backtest found one parser gap, now fixed: a utility revenue tag.
+
+**Phase 4, first part: base rates, done.** Results: [base-rates.md](base-rates.md). The defaults no longer take a company's recent history at face value. Near-term growth is the median next-year growth of companies of the same size and recent growth. A company that isn't FCF-positive gets the median margin five years later of companies of its size and margin. Both Monte Carlo spreads come from the same base rates. `jobs/base_rates.py` fits the tables from SEC XBRL frames, one table per as-of year, and the backtest uses the table each forecast would have had. The modules are `base_rates.py`, `jobs/base_rates.py` and `base_rates.json`.
+
+Exit criteria:
+- An out-of-sample improvement, chosen on one half of the universe and confirmed once on the other. Revenue-growth error now beats zero growth at every horizon: 13.4 vs. 13.9 at 1 year, 6.0 vs. 7.9 at 5.
+- Bands hold 73–77% of revenue outcomes at 1–4 years and 67% at 5, against 80% (was 54–64%). Margin bias for companies that aren't FCF-positive is +3.0 at 5 years (was +16.8).
+
+What it changes in this plan:
+- Channel B's growth prior is in place. A sentiment or consensus signal now has to beat this base rate, not the old anchor.
+- Channel C's target moves: the band is close to calibrated up to 4 years without sentiment, so disagreement-scaling has to improve calibration from there. The 5-year shortfall comes from the fade to 2.5% terminal growth, which leaves growth under-forecast by about 3 points a year at 3–5 years. That fade target belongs to channel A (regime) and is open.
+- M5 is mostly addressed: growth and margins are randomized with calibrated spreads. Growth–margin correlation and fade-length uncertainty are still open.
+
+Where it differs from the plan:
+- The margin base rate is conditioned on size and today's margin, not industry: SEC frames carry no industry code, and size and margin already remove the bias. An industry split can follow if a backtest shows it helps.
+- The base-rate margin replaces only the generic 15% (companies that aren't FCF-positive). Applying it to every company was tested and didn't help.
 
 ---
 
@@ -273,7 +288,7 @@ Sizes are relative (S ≈ days, M ≈ 1–2 weeks, L ≈ several weeks for one d
 | **1. Data platform** | Provider interface, point-in-time store, scheduled ingestion, request path reads only from the store | M | Nightly job populates the universe; no vendor calls during requests; p50 latency < 50 ms |
 | **2. Evaluation harness** | Point-in-time backtest of revenue-growth forecasts using EDGAR only; Monte Carlo coverage test; baseline report for the *current* model | M | Baseline numbers published in `docs/`; every later change is measured against them |
 | **3. Sentiment ingestion (free sources first)** | FRED regime series; Form 4; FINRA short interest; filing tone (Loughran–McDonald + FinBERT); news via whichever source passes the tier check | L | Signals stored point-in-time with coverage stats per ticker |
-| **4. Channels A–C + UI** | ERP mapping, growth prior (from a base rate), disagreement-scaled Monte Carlo; an industry base rate in place of the generic 15% margin; sentiment panel; value bridge; `sentiment_mode` | M | Each channel either shows an out-of-sample improvement (→ `apply`) or stays `inform`-only, documented either way |
+| **4. Channels A–C + UI** | ERP mapping, growth prior (from a base rate; **done**), disagreement-scaled Monte Carlo; a base rate in place of the generic 15% margin (**done**, by size and margin); sentiment panel; value bridge; `sentiment_mode` | M | Each channel either shows an out-of-sample improvement (→ `apply`) or stays `inform`-only, documented either way |
 | **5. Prediction layer (D)** | Price history source; feature store; logistic baseline → gradient boosting if justified; calibration; model card | L | Walk-forward report, reliability plot, model card in the UI |
 | **6. Hardening (rolling)** | Split `main.py`; one vectorized engine; `ruff` + `mypy`; CI on all branches; `pip-audit` / `npm audit`; Vitest + Playwright; pinned lockfiles | M | CI enforces all of the above |
 

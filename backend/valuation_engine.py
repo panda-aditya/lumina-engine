@@ -18,9 +18,11 @@ Pipeline, per scenario:
 4. Enterprise value is bridged to equity value (+ cash and marketable
    securities, - debt, - minority interest) and divided by diluted shares.
 
-Company-specific defaults come from the company's own filings: the growth
+Company-specific inputs come from the company's own filings: the growth
 anchor is a recency-weighted average of its reported YoY growth, and the
-default target margin is its current FCF margin (see `default_target_margin`).
+current FCF margin is measured from reported cash flows. The defaults built
+on them (what similar companies went on to do) come from base_rates.py;
+see `valuation_service.model_defaults`.
 """
 
 from __future__ import annotations
@@ -38,11 +40,6 @@ from sec_parser import FinancialHistory
 # provides live peer multiples), used only to triangulate against the
 # Gordon-growth terminal value.
 DEFAULT_EV_REVENUE_EXIT_MULTIPLE = 6.0
-
-# Steady-state FCF margin assumed only when a company has no usable cash
-# flow history or isn't FCF-positive. Surfaced to the user as a generic
-# default, never applied silently.
-GENERIC_TARGET_MARGIN = 0.15
 
 # Recency weighting for the growth anchor: each older year's growth rate
 # gets this fraction of the next year's weight. Revenue growth mean-reverts
@@ -170,16 +167,17 @@ def compute_fcf_profile(
     return FCFProfile(fcf=fcf, margins=margins, current_margin=current, basis=bases[-1] if bases else "unavailable")
 
 
-def default_target_margin(current_margin: float | None) -> tuple[float, str]:
+def default_target_margin(current_margin: float | None, base_rate_margin: float) -> tuple[float, str]:
     """(target margin, source) used when the user hasn't set one.
 
-    Defaults to holding the company's current FCF margin ("hold today's
-    economics"). Only when the company has no usable history or isn't
-    FCF-positive does it fall back to a generic steady-state margin, which
-    is labelled as such so the UI can flag it.
+    Holds the company's current FCF margin when it is positive ("hold
+    today's economics"; in the backtest this was close to unbiased).
+    Otherwise it is `base_rate_margin`: the median margin five years later
+    of companies of the same size and current margin
+    (`BaseRateTable.expected_margin`), labelled as such so the UI can say so.
     """
     if current_margin is None or current_margin <= 0:
-        return GENERIC_TARGET_MARGIN, "generic_default"
+        return base_rate_margin, "base_rate"
     return current_margin, "current"
 
 

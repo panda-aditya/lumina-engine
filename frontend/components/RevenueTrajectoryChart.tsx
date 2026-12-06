@@ -2,9 +2,9 @@
  * components/RevenueTrajectoryChart.tsx
  *
  * The company's reported revenue history flowing into the model's forward
- * projection: where the default growth assumption comes from (the
- * recency-weighted growth anchor, backend `compute_growth_anchor`) and
- * where the model takes it. Historical bars are solid, projected bars use
+ * projection: its recent growth (the recency-weighted growth anchor,
+ * backend `compute_growth_anchor`, from which the default growth is set
+ * by base rates) and where the model takes it. Historical bars are solid, projected bars use
  * the accent color with a lighter fill, separated by a dashed line at
  * "today".
  */

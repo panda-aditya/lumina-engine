@@ -1,6 +1,8 @@
 # Forecast evaluation: the baseline
 
-This is how accurate the current model's forecasts have been, measured point-in-time on 300 companies from 2018 to 2026. It is the baseline for Phase 2 of the [roadmap](audit-and-sentiment-roadmap.md). Every later change to the forecast, sentiment channels included, has to beat these numbers out-of-sample.
+> **This is the Phase 2 baseline, kept as a record.** The model has since moved to base-rate defaults, which beat these numbers out-of-sample: see [base-rates.md](base-rates.md). `backend/evaluation/results/` now holds the current model's results; the tables behind this report are in that folder at commit `d7cda15`.
+
+This is how accurate the model's forecasts were before the base-rate change, measured point-in-time on 300 companies from 2018 to 2026. It is the baseline for Phase 2 of the [roadmap](audit-and-sentiment-roadmap.md). Every later change to the forecast, sentiment channels included, has to beat these numbers out-of-sample.
 
 **In short:**
 - **Revenue growth, 1 to 3 years out: the model doesn't beat simple rules.** Its 1-year mean absolute error is 15.5 points. Zero growth gets 13.9 and the historical CAGR 14.5. It does beat holding last year's growth (17.6). Only at 4 to 5 years does its fade toward terminal growth make it the most accurate method tested.
@@ -8,7 +10,7 @@ This is how accurate the current model's forecasts have been, measured point-in-
 - **The Monte Carlo range is too narrow.** The P10–P90 band held 64% of 1-year revenue outcomes and 54% of 5-year outcomes, against the 80% it claims.
 - **FCF margins: holding today's (3-year average) margin beats last year's margin**, on mean error at every horizon. The forecasts are biased upward, mostly for companies that aren't FCF-positive, where the model moves to a generic 15% margin. The margin band is not a forecast of next year's margin: it holds only 17% of 1-year outcomes.
 
-Full tables: [`backend/evaluation/results/summary.md`](../backend/evaluation/results/summary.md). Machine-readable versions:
+Full tables: `backend/evaluation/results/summary.md` at commit `d7cda15` (the current file reflects the current model). Machine-readable versions:
 - `summary.json`: every metric for every slice;
 - `observations.csv.gz`: one row per forecast and outcome, enough to recompute everything here.
 

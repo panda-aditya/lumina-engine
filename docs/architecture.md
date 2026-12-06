@@ -28,16 +28,17 @@ flowchart LR
 3. **Data loading** (`data_service.py`). Financials, market data and the risk-free rate are read from the point-in-time store (next section), so a request normally makes no vendor call. Data the store has never held (a ticker nobody has looked up yet) is fetched once and stored. Stale data is refreshed in the request only when `refresh_on_request` is on: the default without the scheduler. A failed refresh keeps serving the stored data and adds a data note; demo data is used only when nothing was ever stored. Failed attempts are retried after 30 s at the earliest, and parsed filings are cached in memory, so a warm request takes about 5 ms.
 4. **Parsing** (`sec_parser.py`). XBRL facts are keyed by *period end date*, not by the filing's fiscal year. Only ~365-day durations from 10-K filings count as annual, and the latest-filed value (a restatement) wins. Tag fallbacks are chosen per period; a missing tag stays missing (`None`), never zero. The parser also reads operating cash flow, capex (plus capitalized software), stock-based compensation, the latest balance sheet (cash + marketable securities, debt, minority interest) and the latest diluted share count, with a cover-page cross-check for stock splits.
 5. **Consistency guard** (`valuation_service.reconcile_sources`). If exactly one of financials and market data fell back to demo, both switch to the matched demo company. Real filings are never mixed with a fictional price or share count.
-6. **Company defaults** (`valuation_engine.py`):
+6. **Company defaults** (`valuation_service.model_defaults`, from `valuation_engine.py` and `base_rates.py`):
    - free cash flow = operating cash flow − capex − SBC; the current margin is revenue-weighted over the last 3 fiscal years;
-   - the near-term growth anchor is the recency-weighted average of YoY growth (each older year gets half the weight of the next);
-   - the target margin defaults to the current margin;
-   - the forecast is 5, 7 or 10 years depending on growth.
+   - the growth anchor (the company's recent growth) is the recency-weighted average of YoY growth, each older year getting half the weight of the next;
+   - near-term growth defaults to the base rate: the median next-year growth of companies of the same size and growth anchor;
+   - the target margin defaults to the current margin, or, for a company that isn't FCF-positive, to the median margin five years later of companies of its size and margin;
+   - the forecast is 5, 7 or 10 years depending on the growth anchor.
 7. **Discount rate** (`financial_models.py`). CAPM cost of equity (FRED risk-free rate, Alpha Vantage beta clipped to [0.3, 3.0], 5.5% ERP); pre-tax cost of debt = risk-free rate + 1.5%; debt weight = debt / (debt + market cap), capped at 60%.
 8. **DCF** (`valuation_engine.run_dcf`). Revenue grows at `near_term_growth` in year 1, fading linearly to terminal growth. The FCF margin moves linearly to the target. Cash flows are discounted mid-year, and a Gordon terminal value is added. Enterprise value + cash − debt − minority interest = equity value, ÷ diluted shares. The function is vectorized over scenarios: the base case, Monte Carlo, sensitivity grid and solvers all call the same code.
 9. **Monte Carlo** (`monte_carlo.py`). 5,000 scenarios, each varying:
-   - near-term growth (σ = the company's YoY growth volatility);
-   - target margin (σ = its historical margin volatility + ¼ of the distance the margin travels);
+   - near-term growth (σ from base rates: how far similar companies' next-year growth spread, given size, growth anchor and the company's own growth volatility);
+   - target margin (σ from base rates on size, margin and margin volatility, + ¼ of any distance between a user-set target and the default);
    - beta (σ 0.15);
    - terminal growth (σ 0.5 point, centred, clipped only to stay 1 point below WACC).
 10. **Reverse DCF.** Bisection finds the near-term growth that reproduces the price. A closed-form solve (value is linear in margin) finds the implied target margin.
@@ -82,7 +83,16 @@ Providers never fall back to demo data: that decision belongs to `data_service.p
 - `universe.py` draws the fixed evaluation universe from SEC data alone: 300 US non-financial operating companies with at least $1B of 2018 revenue, including those since acquired or delisted. It is committed as `evaluation/universe_2018.csv`.
 - `backtest.py` stores those companies' filings in a separate database (`backend/data/evaluation.db`). For each fiscal year from 2018 on, it rebuilds what was public on the day that year's 10-K was filed and makes the forecast the app would have made then. It scores that forecast against the next five years as first published, alongside naive baselines.
 
-`MonteCarloSimulator.draw` gives the backtest the app's own scenario draws, so the intervals it scores are the ones the app shows. Results are in `evaluation/results/` and [evaluation-baseline.md](evaluation-baseline.md).
+`MonteCarloSimulator.draw` gives the backtest the app's own scenario draws, so the intervals it scores are the ones the app shows. Results are in `evaluation/results/`, [evaluation-baseline.md](evaluation-baseline.md) (before base rates) and [base-rates.md](base-rates.md).
+
+## Base rates
+
+`jobs/base_rates.py` downloads SEC XBRL frames (each filer's annual revenue and cash flows since 2009) and fits `base_rates.json`. That file holds one table per as-of fiscal year, each fitted only on outcomes known by then. Each table holds, by size bucket:
+- a median line for next year's growth against the growth anchor;
+- a median line for the margin five years later against today's;
+- the spread of each.
+
+`base_rates.py` loads the tables. The app uses the latest; the backtest gives a forecast from fiscal year *t* the table as of *t − 1*. The tables are committed and refitted about once a year, so requests never depend on the job having run.
 
 ## Module responsibilities
 
@@ -99,6 +109,8 @@ Providers never fall back to demo data: that decision belongs to `data_service.p
 | `cache.py` | Bounded, thread-safe TTL cache with per-value TTLs and single-flight loading |
 | `financial_models.py` | CAPM, cost of debt, market debt weight, WACC (scalar and vectorized) |
 | `valuation_engine.py` | Growth/margin anchors, FCF profile, the vectorized DCF, exit-multiple cross-check, reverse-DCF solvers, sensitivities |
+| `base_rates.py`, `base_rates.json` | Base-rate tables (default growth, margin for companies that aren't FCF-positive, Monte Carlo spreads), one per as-of year |
+| `jobs/base_rates.py` | Fits `base_rates.json` from SEC XBRL frames ([results](base-rates.md)) |
 | `monte_carlo.py` | Scenario sampling over the same `run_dcf` |
 | `valuation_service.py` | Pure orchestration: data + assumptions → `ValuationResponse` (no I/O; used directly by tests) |
 | `schemas.py` | Pydantic request/response models (mirrored in `frontend/types.ts`) |

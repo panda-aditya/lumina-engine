@@ -5,9 +5,11 @@
  * target FCF margin and terminal growth, and whether stock-based
  * compensation counts as a cost.
  *
- * Growth and margin start at the company's own defaults (from its filings,
- * reported by the backend in `company_defaults`), not at generic numbers:
- * an untouched slider is `null` in state and shows the company default.
+ * Growth and margin start at the company's defaults (reported by the
+ * backend in `company_defaults`): growth is what companies of its size and
+ * recent growth typically did next year, the margin is its current one (or
+ * the typical outcome when it isn't FCF-positive). An untouched slider is
+ * `null` in state and shows the company default.
  * Moving it sets an explicit value; "Reset" returns to the defaults. The
  * slider range always includes the company default, however extreme.
  *
@@ -55,7 +57,9 @@ const SLIDERS: SliderConfig[] = [
     max: 0.8,
     step: 0.005,
     helpText: "Next year's growth; fades linearly to terminal growth by the end of the forecast.",
-    defaultCaption: (c) => `Company default ${formatPercent(c.company_defaults.near_term_growth)} (recent growth)`,
+    defaultCaption: (c) =>
+      `Default ${formatPercent(c.company_defaults.near_term_growth)}: typical next year for its size after ` +
+      `${formatPercent(c.metrics.growth_anchor)} recent growth`,
   },
   {
     key: "target_fcf_margin",
@@ -67,7 +71,7 @@ const SLIDERS: SliderConfig[] = [
     defaultCaption: (c) =>
       c.company_defaults.target_fcf_margin_source === "current"
         ? `Company default ${formatPercent(c.company_defaults.target_fcf_margin)} (current margin)`
-        : `Generic default ${formatPercent(c.company_defaults.target_fcf_margin)} (no positive FCF history)`,
+        : `Default ${formatPercent(c.company_defaults.target_fcf_margin)}: typical five years on for companies not yet FCF-positive`,
   },
   {
     key: "terminal_growth",

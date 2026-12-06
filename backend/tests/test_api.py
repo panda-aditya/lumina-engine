@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import main
+from base_rates import load_base_rates
 from data_service import ExternalData
 from demo_data import demo_financial_history, demo_market_snapshot
 from schemas import ValuationRequest
@@ -53,10 +54,14 @@ def test_valuation_for_real_filings(client: TestClient, ticker: str) -> None:
     expected_ev = price * p["diluted_shares"] + p["total_debt"] + p["minority_interest"] - p["cash_and_investments"]
     assert body["cross_check"]["current_market_enterprise_value"] == pytest.approx(expected_ev)
 
-    # Defaults come from the company's own history and are reported.
+    # Defaults: the base rate for the company's size and recent growth, and its own margin; both reported.
     a, d = body["assumptions"], body["company_defaults"]
+    revenue = body["historical_financials"]["revenue"][-1]
+    assert d["near_term_growth"] == pytest.approx(
+        load_base_rates().latest().expected_growth(body["metrics"]["growth_anchor"], revenue)
+    )
     assert a["near_term_growth"] == pytest.approx(d["near_term_growth"])
-    assert a["near_term_growth_source"] == "company_history"
+    assert a["near_term_growth_source"] == "base_rate"
     assert a["target_fcf_margin"] == pytest.approx(d["target_fcf_margin"])
 
     percentiles = [pt["value_per_share"] for pt in body["fan_chart"]]
@@ -75,10 +80,12 @@ def test_apple_golden_valuation(client: TestClient) -> None:
     assert body["metrics"]["fcf_basis"] == "cfo_capex_sbc"
     # FY2024-26 free cash flow / revenue, from the 10-K cash flow statements.
     assert body["metrics"]["current_fcf_margin"] == pytest.approx(305_290 / 1_286_030, rel=1e-9)
-    assert body["assumptions"]["near_term_growth"] == pytest.approx(0.0960, abs=1e-4)
+    assert body["metrics"]["growth_anchor"] == pytest.approx(0.0960, abs=1e-4)
+    # The base rate for a company of Apple's size growing ~9.6% recently (base_rates.json, as of FY2025).
+    assert body["assumptions"]["near_term_growth"] == pytest.approx(0.0438, abs=1e-4)
     assert body["assumptions"]["projection_years"] == 5
     assert body["wacc"]["debt_weight"] == pytest.approx(80.111e9 / (80.111e9 + 230.0 * 14_720_306_000))
-    assert body["base_case_value_per_share"] == pytest.approx(119.26, abs=0.01)
+    assert body["base_case_value_per_share"] == pytest.approx(106.77, abs=0.01)
     assert body["market_expectations"]["implied_near_term_growth"] == pytest.approx(0.4403, abs=1e-4)
 
 

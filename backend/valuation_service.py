@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from base_rates import BaseRateTable, load_base_rates
 from demo_data import demo_financial_history, demo_market_snapshot
 from financial_models import (
     DEFAULT_DEBT_WEIGHT,
@@ -46,6 +47,7 @@ from schemas import (
 from valuation_engine import (
     DEFAULT_EV_REVENUE_EXIT_MULTIPLE,
     CompanyInputs,
+    FCFProfile,
     compute_adaptive_projection_years,
     compute_fcf_profile,
     compute_growth_anchor,
@@ -69,6 +71,49 @@ MIN_WACC_TERMINAL_SPREAD = 0.01
 # Market share count vs. SEC share count outside this band suggests a
 # split since the latest filing.
 SHARE_MISMATCH_BAND = (0.6, 1.67)
+
+
+@dataclass(frozen=True)
+class ModelDefaults:
+    """What the model assumes for a company when the user sets nothing,
+    and the Monte Carlo spreads. Shared by the app and the backtest
+    (evaluation/backtest.py), so the backtest scores exactly what the app
+    shows."""
+
+    growth_anchor: float
+    """The company's recency-weighted recent growth (`compute_growth_anchor`)."""
+    near_term_growth: float
+    """Next year's growth: the median for companies of the same size and
+    recent growth (`BaseRateTable.expected_growth`)."""
+    target_margin: float
+    target_margin_source: str
+    """"current" (today's FCF margin, held) or "base_rate" (the company
+    isn't FCF-positive)."""
+    projection_years: int
+    """From the recent growth (`compute_adaptive_projection_years`); basing
+    it on `near_term_growth` instead made no difference in the backtest."""
+    growth_sd: float
+    margin_sd: float
+    """Around `target_margin`; `margin_uncertainty` widens it for a
+    user-set target."""
+
+
+def model_defaults(revenue: list[float], profile: FCFProfile, table: BaseRateTable) -> ModelDefaults:
+    anchor = compute_growth_anchor(revenue)
+    size = revenue[-1]
+    growth = table.expected_growth(anchor, size)
+    current = profile.current_margin
+    reference_margin = current if current is not None else 0.0  # no cash-flow history: treat as breakeven
+    target, source = default_target_margin(current, table.expected_margin(reference_margin, size))
+    return ModelDefaults(
+        growth_anchor=anchor,
+        near_term_growth=growth,
+        target_margin=target,
+        target_margin_source=source,
+        projection_years=compute_adaptive_projection_years(anchor),
+        growth_sd=table.growth_sd(anchor, compute_growth_volatility(revenue), size),
+        margin_sd=table.margin_sd(reference_margin, compute_margin_volatility(profile.margins), size),
+    )
 
 
 class ValuationInputError(ValueError):
@@ -181,19 +226,19 @@ def build_valuation(
     # --- Company-specific defaults -----------------------------------------
     revenue = financials.revenue
     profile = compute_fcf_profile(financials, treat_sbc_as_expense=request.treat_sbc_as_expense)
-    growth_anchor = compute_growth_anchor(revenue)
-    default_margin, default_margin_source = default_target_margin(profile.current_margin)
-    default_years = compute_adaptive_projection_years(growth_anchor)
+    defaults = model_defaults(revenue, profile, load_base_rates().latest())
+    growth_anchor = defaults.growth_anchor
 
-    near_term_growth = request.near_term_growth if request.near_term_growth is not None else growth_anchor
-    target_margin = request.target_fcf_margin if request.target_fcf_margin is not None else default_margin
-    years = request.projection_years or default_years
+    near_term_growth = request.near_term_growth if request.near_term_growth is not None else defaults.near_term_growth
+    target_margin = request.target_fcf_margin if request.target_fcf_margin is not None else defaults.target_margin
+    years = request.projection_years or defaults.projection_years
     terminal_growth = request.terminal_growth
 
-    if request.target_fcf_margin is None and default_margin_source == "generic_default":
+    if request.target_fcf_margin is None and defaults.target_margin_source == "base_rate":
         warnings.append(
-            "This company has no positive free cash flow history, so the target FCF margin defaults to a generic "
-            f"{default_margin:.0%}. Set it explicitly to reflect your view."
+            "This company isn't FCF-positive, so the target FCF margin defaults to "
+            f"{defaults.target_margin:.1%}: the median five years later for companies of its size and margin. "
+            "Set it explicitly to reflect your view."
         )
     if profile.basis == "nopat_proxy":
         warnings.append("Cash flows aren't reported; free cash flow is approximated by after-tax operating income.")
@@ -245,8 +290,8 @@ def build_valuation(
 
     # --- Monte Carlo -------------------------------------------------------
     uncertainty = UncertaintySpec(
-        growth_sd=compute_growth_volatility(revenue),
-        margin_sd=margin_uncertainty(starting_margin, target_margin, compute_margin_volatility(profile.margins)),
+        growth_sd=defaults.growth_sd,
+        margin_sd=margin_uncertainty(defaults.target_margin, target_margin, defaults.margin_sd),
     )
     simulator = MonteCarloSimulator(
         company,
@@ -310,9 +355,9 @@ def build_valuation(
         ),
         assumptions=AppliedAssumptions(
             near_term_growth=near_term_growth,
-            near_term_growth_source="user" if request.near_term_growth is not None else "company_history",
+            near_term_growth_source="user" if request.near_term_growth is not None else "base_rate",
             target_fcf_margin=target_margin,
-            target_fcf_margin_source="user" if request.target_fcf_margin is not None else default_margin_source,
+            target_fcf_margin_source="user" if request.target_fcf_margin is not None else defaults.target_margin_source,
             terminal_growth=terminal_growth,
             projection_years=years,
             projection_years_source="user" if request.projection_years else "adaptive",
@@ -320,10 +365,10 @@ def build_valuation(
             n_trials=request.n_trials,
         ),
         company_defaults=CompanyDefaults(
-            near_term_growth=growth_anchor,
-            target_fcf_margin=default_margin,
-            target_fcf_margin_source=default_margin_source,
-            projection_years=default_years,
+            near_term_growth=defaults.near_term_growth,
+            target_fcf_margin=defaults.target_margin,
+            target_fcf_margin_source=defaults.target_margin_source,
+            projection_years=defaults.projection_years,
         ),
         wacc=WACCBreakdown(
             wacc=wacc.wacc,
@@ -341,7 +386,7 @@ def build_valuation(
             recent_revenue_growth=recent_growth,
             historical_revenue_cagr=compute_historical_revenue_cagr(revenue),
             growth_anchor=growth_anchor,
-            growth_volatility=uncertainty.growth_sd,
+            growth_volatility=compute_growth_volatility(revenue),
             current_fcf_margin=profile.current_margin,
             fcf_basis=profile.basis,
             rule_of_40=rule_of_40,
