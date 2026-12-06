@@ -1,10 +1,10 @@
 /**
  * components/ThemeProvider.tsx
  *
- * Light/dark theme state, persisted to localStorage (this is a real
- * Next.js app running in the user's own browser, not a sandboxed Claude
- * artifact, so localStorage is the correct tool here). Defaults to the
- * user's OS preference on first visit if nothing is stored yet.
+ * Light/dark theme state, persisted to localStorage (the app runs in the
+ * visitor's own browser, so localStorage is the right place for a display
+ * preference). Defaults to the user's OS preference on first visit if
+ * nothing is stored yet.
  *
  * Applies the `.dark` class to <html>, which every color token in
  * globals.css keys off — components never need theme-specific classes,
