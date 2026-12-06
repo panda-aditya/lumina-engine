@@ -13,7 +13,7 @@ Lumina can run two ways:
 
 The workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) does three things:
 
-1. runs the backend once (`backend/scripts/build_snapshots.py`) to value each ticker at default assumptions, in both market-signal modes;
+1. installs the backend from its hash-pinned lockfile and runs it once (`backend/scripts/build_snapshots.py`) to value each ticker at default assumptions, in both market-signal modes. The equity risk premium (Damodaran's spreadsheet) and FRED series need no key;
 2. builds the frontend as a static site that reads those snapshots (`NEXT_PUBLIC_STATIC_SNAPSHOTS=1`);
 3. publishes it.
 

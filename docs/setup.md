@@ -28,7 +28,7 @@ then retry activation.
 
 ```powershell
 python -m pip install --upgrade pip
-pip install -r requirements-dev.txt   # runtime + test/lint tools; production needs only requirements.txt
+pip install --require-hashes -r requirements-dev.lock   # pinned runtime + test/lint tools; production: requirements.lock
 copy .env.example .env             # macOS/Linux: cp .env.example .env
 ```
 Edit `.env` and add your Alpha Vantage key (optional). Without it, SEC filings and FRED rates are still fetched live, and the dashboard asks each visitor for their own free key. Until one is given, valuations use the demo company.
@@ -37,13 +37,13 @@ Verify:
 ```powershell
 pytest
 ```
-Expect `214 passed`. The tests use recorded SEC filings, so they need no network or keys. CI also runs `ruff check .`, `ruff format --check .` and `mypy .`.
+Expect `243 passed`. The tests use recorded SEC filings, so they need no network or keys. CI also runs `ruff check .`, `ruff format --check .` and `mypy .`.
 
 Fill the data store (optional: the API also fetches any data it doesn't have on first use):
 ```powershell
 python -m jobs.ingest
 ```
-This fetches SEC's ticker map and filings, Alpha Vantage quotes, and the FRED 10-year yield and regime series (credit spread, VIX, yield curve) for the tickers in `universe.txt`, into `backend/data/lumina.db`. Running it again skips anything fetched recently. Without an Alpha Vantage key, the market step is skipped.
+This fetches SEC's ticker map and filings, Alpha Vantage quotes, the FRED 10-year yield and regime series (credit spread, VIX, yield curve) and Damodaran's monthly implied equity risk premium, for the tickers in `universe.txt`, into `backend/data/lumina.db`. Running it again skips anything fetched recently. Without an Alpha Vantage key, the market step is skipped.
 
 Start the server:
 ```powershell
@@ -67,12 +67,16 @@ This downloads SEC's XBRL frames, the public float included, into `backend/data/
 
 Fetch the sentiment research data (optional; only to reproduce [sentiment.md](sentiment.md)):
 ```powershell
-python -m jobs.sentiment_data                  # or --only float|insider|macro
+python -m jobs.sentiment_data                  # or --only float|shares|insider|macro|short|news
 ```
 This caches, under `backend/data/`:
-- the public float;
+- the public float and cover-page shares outstanding;
 - per-company monthly totals from SEC's quarterly insider-trade datasets (2009 onward, about 1 GB to download, a few MB kept);
-- the FRED regime series. The app doesn't need it: the daily ingestion stores the regime series it shows.
+- the FRED regime series;
+- FINRA's month-end short interest (December 2017 on, about 2 minutes);
+- GDELT news tone for the 600 largest companies (about an hour; GDELT allows one request every 5 seconds, and an interrupted run resumes from its last save, every 10 companies).
+
+The app doesn't need any of it: the daily ingestion stores the regime series and the equity risk premium it uses. The tests that use it: `python -m evaluation.erp`, `python -m evaluation.signals` and `python -m evaluation.returns` ([sentiment.md](sentiment.md)).
 
 Build the static-site snapshots (optional; only for the GitHub Pages build, see [deployment.md](deployment.md)):
 ```powershell
@@ -93,7 +97,7 @@ Open http://localhost:3000. The first build needs internet access once to fetch 
 ## 4. Confirm it's wired up correctly
 - Enter a known ticker (e.g. `MSFT`, `DDOG`) and press Enter.
 - The data-source indicator should say demo mode if you left `backend/.env` blank, or live if you added a key. With no key, the control panel offers a field for one: a key entered there lasts until the tab closes.
-- The **Market Signals** card shows the market multiple's effect on default growth, and today's market regime.
+- The **Market Signals** card shows the market multiple's effect on default growth, the equity risk premium in use, and today's market regime.
 - The **Data notes** card lists anything unusual the backend found in the company's filings.
 - Drag a slider — the numbers should update within about 300ms.
 

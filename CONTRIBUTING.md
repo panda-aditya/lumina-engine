@@ -8,7 +8,8 @@ Thanks for your interest — this started as a solo quantitative finance portfol
 3. Create a branch: `git checkout -b feature/short-description` or `fix/short-description`.
 
 ## Before opening a pull request
-- **Backend:** from `backend/`, with `requirements-dev.txt` installed: `pytest`, `ruff check .`, `ruff format --check .` and `mypy .` must all be clean. New logic, especially anything touching the valuation math, ships with a regression test. Parser changes need a golden-file test against a recorded filing (`scripts/record_sec_fixtures.py`) with expected values taken from the 10-K.
+- **Backend:** from `backend/`, with `requirements-dev.lock` installed (`pip install --require-hashes -r requirements-dev.lock`): `pytest`, `ruff check .`, `ruff format --check .` and `mypy .` must all be clean. New logic, especially anything touching the valuation math, ships with a regression test. Parser changes need a golden-file test against a recorded filing (`scripts/record_sec_fixtures.py`) with expected values taken from the 10-K.
+- **Dependencies:** edit `backend/requirements.txt` (runtime) or `requirements-dev.txt` (tools), then run `./scripts/lock.sh` from `backend/` (needs [uv](https://docs.astral.sh/uv/)) and commit the regenerated `.lock` files with it. CI installs only from the lockfiles.
 - **Frontend:** from `frontend/`: `npm test`, `npm run lint` and `npm run build` must all be clean. If you touch the static site, run the smoke test too ([docs/deployment.md](docs/deployment.md#building-it-locally)).
 - If you change `backend/schemas.py`, update `frontend/types.ts` and `docs/api.md` in the same PR.
 - New data sources go in `backend/providers/` as an `HttpProvider` subclass that returns data or raises `ProviderError`, never demo data. Store what it returns in `backend/store/` with the date it became public, add an ingestion job in `jobs/ingest.py`, and test it with a fake HTTP function (see `tests/test_providers.py`); tests never use the network.

@@ -24,7 +24,7 @@ A [point-in-time backtest](docs/base-rates.md) measures the forecasts against wh
 - **Real free cash flow.** Operating cash flow − capex − stock-based compensation (SBC can be toggled), with the current margin revenue-weighted over three years.
 - **Full equity bridge.** Enterprise value + cash and marketable securities − debt − minority interest, ÷ diluted shares from the latest 10-K/10-Q, with a cross-check for stock splits.
 - **Base-rate defaults.** Default growth, the margin for companies that aren't FCF-positive, and both Monte Carlo spreads come from what similar companies went on to do (`base_rates.py`, fitted by `python -m jobs.base_rates`). Out-of-sample, default growth beats zero growth at every horizon, and the P10–P90 band holds 74–77% of 1- to 4-year outcomes. [Results](docs/base-rates.md).
-- **Market signals.** The market's valuation (public float ÷ revenue, from the 10-K cover page) moves default growth, because companies the market values richly did grow faster. It lowered growth error at every horizon, in the main backtest and in a fresh 150-company holdout. A **Market Signals** panel shows its effect, toggles it off ("inform only"), and shows the credit spread, VIX and yield curve against their history since 2009, for context. [Results](docs/sentiment.md).
+- **Market signals.** The market's valuation (public float ÷ revenue, from the 10-K cover page) moves default growth, because companies the market values richly did grow faster. It lowered growth error at every horizon, in the main backtest and in a fresh 150-company holdout. The discount rate uses the market's own equity risk premium: Damodaran's monthly implied premium, nowcast to today from credit spreads, the 10-year yield and the VIX (within 0.16 points of the next published value on average, against 0.67 for a fixed 5.5%). A **Market Signals** panel shows both effects, toggles them off ("inform only"), and shows the credit spread, VIX and yield curve against their history since 2009, for context. Short interest, disagreement measures and a 12-month return model were tested too, and aren't used: none beat the bar. [Results](docs/sentiment.md).
 - **Company-specific discount rate.** Live 10-year Treasury yield, the company's beta and its actual market-value debt weight.
 - **Reverse DCF.** Market-implied near-term growth and target FCF margin, compared like for like with the company's own numbers.
 - **One vectorized DCF.** The base case, 5,000 Monte Carlo scenarios, the sensitivity grid and the reverse-DCF solvers all run through the same function.
@@ -73,7 +73,7 @@ Data flow, the math step by step, and module responsibilities: [docs/architectur
 |---|---|
 | Backend | Python 3.11+, FastAPI, Pydantic v2, NumPy, SQLite, Uvicorn, requests, python-dotenv |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, SWR, Framer Motion |
-| External APIs | SEC EDGAR (`companyfacts`, XBRL frames, ticker→CIK map, Form 4 datasets), Alpha Vantage (`GLOBAL_QUOTE`, `OVERVIEW`), FRED public CSV (`DGS10`, `BAA10Y`, `VIXCLS`, `T10Y2Y`) |
+| External APIs | SEC EDGAR (`companyfacts`, XBRL frames, ticker→CIK map, Form 4 datasets), Alpha Vantage (`GLOBAL_QUOTE`, `OVERVIEW`), FRED public CSV (`DGS10`, `BAA10Y`, `VIXCLS`, `T10Y2Y`), Damodaran's implied ERP spreadsheet; for research only, FINRA short interest and the GDELT news API |
 | Quality | pytest, ruff, mypy, pip-audit, Vitest, ESLint, npm audit, Playwright smoke test, GitHub Actions |
 | Hosting | GitHub Pages (static export), or the full app anywhere Python and Node run |
 
@@ -82,20 +82,22 @@ Data flow, the math step by step, and module responsibilities: [docs/architectur
 ```
 lumina-engine/
 ├── backend/
-│   ├── main.py                 # FastAPI app: endpoints, error mapping, scheduler lifecycle
+│   ├── main.py                 # FastAPI app: CORS, routers, scheduler lifecycle
+│   ├── api/                    # Endpoints: status.py, valuation.py; shared state in deps.py
 │   ├── settings.py             # Configuration from the environment / .env
 │   ├── schemas.py              # Pydantic request/response models
 │   ├── data_service.py         # Request-path data: store first, write-through, demo fallback
-│   ├── providers/              # SEC, Alpha Vantage, FRED: rate limits, retries, typed errors
+│   ├── providers/              # SEC, Alpha Vantage, FRED, Damodaran: rate limits, retries, typed errors
 │   ├── store/                  # Point-in-time SQLite store (schema + repository)
 │   ├── jobs/                   # Ingestion jobs + CLI (python -m jobs.ingest), daily scheduler,
 │   │                           #   base-rate fitting (python -m jobs.base_rates),
 │   │                           #   free sentiment data (python -m jobs.sentiment_data)
-│   ├── evaluation/             # Evaluation universe + point-in-time backtest and its results
+│   ├── evaluation/             # Evaluation universe, point-in-time backtest, signal and return tests, results
 │   ├── universe.txt            # Tickers the ingestion job keeps fresh
 │   ├── base_rates.py           # Base-rate tables: default growth, margin and spreads
 │   ├── base_rates.json         # The fitted tables, one per as-of year
 │   ├── sentiment.py            # Market regime readings (context only)
+│   ├── erp.py, erp_nowcast.json # The market's equity risk premium and its fitted nowcast
 │   ├── valuation_service.py    # Pure orchestration: data + assumptions -> response
 │   ├── valuation_engine.py     # Anchors, FCF, vectorized DCF, reverse DCF, sensitivities
 │   ├── monte_carlo.py          # Scenario sampling over the same DCF
@@ -104,10 +106,10 @@ lumina-engine/
 │   ├── models.py, demo_data.py # MarketSnapshot; the flagged demo company
 │   ├── cache.py                # Bounded TTL cache with single-flight loading
 │   ├── http_utils.py           # API-key redaction for errors and logs
-│   ├── scripts/                # Golden-file fixtures; static-site snapshots (build_snapshots.py)
+│   ├── scripts/                # Golden-file fixtures; static-site snapshots; lock.sh (lockfiles)
 │   ├── tests/                  # pytest suite + recorded SEC fixtures
-│   ├── requirements.txt        # runtime
-│   └── requirements-dev.txt    # + test, lint and audit tools
+│   ├── requirements.txt        # runtime (ranges); requirements.lock pins them with hashes
+│   └── requirements-dev.txt    # + test, lint and audit tools; requirements-dev.lock
 ├── frontend/
 │   ├── app/                    # Next.js App Router page, layout, theme bootstrap
 │   ├── components/             # Dashboard, ControlPanel, MarketSignals, Hero, FanChart, ...
@@ -133,7 +135,7 @@ Backend:
 cd backend
 python -m venv venv
 source venv/bin/activate        # Windows: .\venv\Scripts\Activate.ps1
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev.lock   # pinned versions; production: requirements.lock
 cp .env.example .env            # then fill in your keys
 ```
 
@@ -188,7 +190,7 @@ Dashboard: http://localhost:3000
 1. Enter a ticker (e.g. `DDOG`, `MSFT`, `WMT`) and press Enter.
 2. Check the data-source badge: live or demo, and why if demo.
 3. Read **What the Market Is Pricing In**: the growth and margin today's price implies, next to the company's own.
-4. Read **Market Signals**: how the market's valuation moved the default growth, and today's market regime. Switch to **Inform only** to see the defaults without it.
+4. Read **Market Signals**: how the market's valuation moved the default growth, the equity risk premium in use, and today's market regime. Switch to **Inform only** to see the defaults without them.
 5. Move the sliders (near-term growth, target FCF margin, terminal growth, SBC treatment). Each starts at the company's own default; **Reset** returns to it.
 6. Use the valuation pipeline, revenue trajectory, Monte Carlo range and sensitivity heatmap to see how the number was built and how fragile it is.
 
@@ -228,6 +230,8 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - the evaluation universe rule and the backtest, including a check that rewriting every filing made after a date changes no forecast made before it;
 - base-rate fitting (the parser's tag rules on SEC frames, no table seeing later outcomes) and the committed tables;
 - market signals: the public float as the parser and the backtest panel each find it, the market growth lines, "inform" mode, regime readings, the insider-trade aggregation;
+- the equity risk premium: reading Damodaran's spreadsheet, the nowcast, its fitted coefficients, and its effect on WACC and value;
+- the signal tests: short-interest and news-tone downloads, the rolling-origin and spread comparisons (a real signal passes, noise doesn't), the SEC-based return and the walk-forward return model;
 - a visitor's key: passed for one request, rejected if malformed without being echoed, never logged or stored;
 - key redaction, and the full HTTP path for five companies, including a check that store-backed requests make no vendor calls and stay under 50 ms.
 

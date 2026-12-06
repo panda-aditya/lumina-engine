@@ -13,7 +13,7 @@ The short version: the current model has several correctness bugs that would dis
 
 ## Status
 
-**Phase 0 is done** (see [CHANGELOG.md](../CHANGELOG.md)). Findings C1–C10, S1–S4, M1, M4, M5 and M7 are fixed, each with a regression test, and the backend engineering items in §1.4 are addressed. M2 is done (the recency-weighted growth anchor in Phase 0, the size-bucket base rate in Phase 4's first part). M3 is partly done: market-value debt weights are in; regime-driven ERP (channel A) is still open. M6 is still open; M8 is closed by Phase 2. S5 (request-cost limits) matters only once the API is deployed publicly; the GitHub Pages site has no API.
+**Phase 0 is done** (see [CHANGELOG.md](../CHANGELOG.md)). Findings C1–C10, S1–S4, M1, M4, M5 and M7 are fixed, each with a regression test, and the backend engineering items in §1.4 are addressed. M2 is done (the recency-weighted growth anchor in Phase 0, the size-bucket base rate in Phase 4's first part). M3 is done: market-value debt weights are in, and the ERP follows the market's implied premium (channel A). M6 is still open; M8 is closed by Phase 2. S5 (request-cost limits) matters only once the API is deployed publicly; the GitHub Pages site has no API.
 
 **Phase 1 is done.** The modules:
 - `providers/`: one interface for SEC, Alpha Vantage and FRED, with rate limits, retries and typed failures;
@@ -71,8 +71,8 @@ Where it differs from the plan:
 - The base-rate margin replaces only the generic 15% (companies that aren't FCF-positive). Applying it to every company was tested and didn't help.
 
 **Phase 3 (free sources) and the rest of Phase 4: done.** Results: [sentiment.md](sentiment.md). The whole budget was free data (Decision 1). Every source needs no key:
-- `jobs/sentiment_data.py` caches the public float from SEC XBRL frames, SEC's quarterly Form 4 datasets (2009–2026), and the FRED regime series from FRED's public CSV;
-- the daily ingestion stores the regime series point-in-time beside `DGS10`.
+- `jobs/sentiment_data.py` caches the public float and shares outstanding from SEC XBRL frames, SEC's quarterly Form 4 datasets (2009–2026), the FRED regime series from FRED's public CSV, FINRA short interest (from December 2017) and GDELT news tone;
+- the daily ingestion stores the regime series point-in-time beside `DGS10`, and Damodaran's monthly implied ERP.
 
 Channel B, the growth prior, uses the market's own valuation as `S_company`: log(public float ÷ revenue), from the 10-K cover page. It is point-in-time by construction and needs no price history. Each signal family was tested by ablation against the base-rate growth line, rolling origin 2017–2024 across every US filer:
 
@@ -97,24 +97,21 @@ What shipped in the app:
 - A Market Signals panel, with the apply/inform toggle and the growth effect in points.
 
 Where it differs from the plan:
-- **Channel A (regime → ERP) is not done.** The regime series made growth forecasts worse, and the planned fit to Damodaran's implied-ERP history was not attempted. It would move every company's value, and fitting a benchmark is a weaker test than forecasting outcomes. M3's regime-driven ERP stays open. The ERP is still 5.5%.
-- **Channel C (disagreement → Monte Carlo width) is not done.** The free data has no estimate dispersion. Short interest (FINRA) wasn't reachable from the build environment. Filing tone was set aside: the Loughran–McDonald license doesn't fit an open project, and FinBERT needs every filer-year's 10-K text plus a model host. The bands hold 74–77% at 1–4 years without it.
+- **Channel A (regime → ERP) was done after the rest, differently from the plan.** The planned mapping from the credit spread to Damodaran's implied premium tracked it worse (0.54 points of error) than carrying last month's value forward (0.21). What shipped: his latest published premium, moved by the changes in credit spread, 10-year yield and VIX since it was published (0.16 points; better in all 15 years tested). It is applied in `apply` mode and shown beside the constant 5.5% in `inform` mode. At today's premium (3.97%) values rise by 15–35% ([sentiment.md](sentiment.md#d-the-equity-risk-premium)).
+- **Channel C (disagreement → Monte Carlo width) was tested and isn't used.** How unusual the market multiple is, insider trading activity and short interest (FINRA, reached through its API) were each added to the growth-spread fit; none improved it in most years. The free data has no estimate dispersion. Filing tone was set aside: the Loughran–McDonald license doesn't fit an open project, and FinBERT needs every filer-year's 10-K text plus a model host. The bands hold 74–77% at 1–4 years without it.
+- **Short interest** (channel B) made growth forecasts worse (better in 1 of 7 years). **News tone** (GDELT) has a download job and a test, but GDELT's rate limit refused nearly every request from the build environment, so it is untested.
 - The panel shows the market multiple's effect in growth points, not as a dollar value bridge.
 - There is no `GET /api/sentiment/{ticker}` history endpoint, and no sentiment-vs-price timeline: both need price history.
-- No news sentiment: no free source has point-in-time history to test against.
+**Phase 5 was tested and isn't shipped.** No free, scriptable source has daily prices for hundreds of companies (Stooq checks for a browser; Alpha Vantage's free tier allows 25 calls a day), so the return comes from SEC data instead: the change in public float per share from one June 30 to the next, for December fiscal years (13,253 company-years, 2011–2024; it matches known price moves closely). A walk-forward logistic model on value, the previous year's return, growth, FCF margin, size, insider trades and short interest had no skill out of sample: mean IC 0.000 over 2014–2024 and a Brier score of 0.2506 against 0.25 for a coin flip. The app doesn't show a probability. Method and results: [sentiment.md](sentiment.md#phase-5-a-12-month-return-model).
 
-**Phase 5 is deferred.** The prediction layer needs years of daily prices for hundreds of companies, delisted ones included (Decision 4). Stooq, the free CSV source, now puts a browser check in front of downloads, and a script shouldn't get around that. Alpha Vantage's free tier allows 25 calls a day. Phase 5 waits for a free, scriptable history source or a paid one.
-
-**Phase 6, mostly done:**
+**Phase 6 is done:**
 - one vectorized engine (Phase 0);
 - `ruff` and `mypy`, with the Pydantic plugin, clean on app code;
 - CI on every branch and pull request;
 - `pip-audit` and `npm audit`;
-- Vitest, and a Playwright smoke test of the static site.
-
-Still open:
-- splitting `main.py`;
-- pinned Python lockfiles (the frontend's `package-lock.json` is pinned).
+- Vitest, and a Playwright smoke test of the static site;
+- `main.py` split: it builds the app; the endpoints are in `api/` (`status.py`, `valuation.py`, shared state in `deps.py`); schemas, services and data access were already separate modules;
+- pinned, hash-checked Python lockfiles (`requirements.lock`, `requirements-dev.lock`, for Python 3.11 on, every platform), installed by CI and the Pages build; `scripts/lock.sh` regenerates them.
 
 **Deployment.** `.github/workflows/pages.yml` publishes a static build to GitHub Pages: valuations precomputed by the backend for a fixed list of tickers, refreshed each weekday ([deployment.md](deployment.md)). On a shared backend with no market-data key, a visitor can supply their own in a request header. It is used for that request only and never stored. S5 (request-cost limits) still applies before the full API is exposed publicly; the Pages site has no API.
 
@@ -335,10 +332,10 @@ Sizes are relative (S ≈ days, M ≈ 1–2 weeks, L ≈ several weeks for one d
 | **0. Make the base model right** | S1 (Next.js), S2 (log redaction), S3; C1–C10; M1 (real FCF), C3 (EV→equity bridge), M7 (diluted shares); docs corrected to match code | M | A regression test per finding; golden-file tests on 5–10 real tickers; README/docs claims verified |
 | **1. Data platform** | Provider interface, point-in-time store, scheduled ingestion, request path reads only from the store | M | Nightly job populates the universe; no vendor calls during requests; p50 latency < 50 ms |
 | **2. Evaluation harness** | Point-in-time backtest of revenue-growth forecasts using EDGAR only; Monte Carlo coverage test; baseline report for the *current* model | M | Baseline numbers published in `docs/`; every later change is measured against them |
-| **3. Sentiment ingestion (free sources first)** | FRED regime series (**done**); Form 4 (**done**); SEC public float (**done**, added); FINRA short interest; filing tone (Loughran–McDonald + FinBERT); news via whichever source passes the tier check | L | Signals stored point-in-time with coverage stats per ticker |
-| **4. Channels A–C + UI** | ERP mapping, growth prior (from a base rate and the market multiple; **done**), disagreement-scaled Monte Carlo; a base rate in place of the generic 15% margin (**done**, by size and margin); sentiment panel (**done**); value bridge; `sentiment_mode` (**done**) | M | Each channel either shows an out-of-sample improvement (→ `apply`) or stays `inform`-only, documented either way |
-| **5. Prediction layer (D)** (deferred: no free price history) | Price history source; feature store; logistic baseline → gradient boosting if justified; calibration; model card | L | Walk-forward report, reliability plot, model card in the UI |
-| **6. Hardening (rolling)** | Split `main.py`; one vectorized engine (**done**); `ruff` + `mypy` (**done**); CI on all branches (**done**); `pip-audit` / `npm audit` (**done**); Vitest + Playwright (**done**); pinned lockfiles | M | CI enforces all of the above |
+| **3. Sentiment ingestion (free sources first)** | FRED regime series (**done**); Form 4 (**done**); SEC public float (**done**, added); FINRA short interest (**done**); Damodaran implied ERP (**done**, added); filing tone (Loughran–McDonald + FinBERT; set aside, license and cost); news via GDELT (job **done**; download blocked by its rate limit from the build environment) | L | Signals stored point-in-time with coverage stats per ticker |
+| **4. Channels A–C + UI** | ERP from the market's implied premium (**done**), growth prior (from a base rate and the market multiple; **done**), disagreement-scaled Monte Carlo (tested, not used); a base rate in place of the generic 15% margin (**done**, by size and margin); sentiment panel (**done**); value bridge; `sentiment_mode` (**done**) | M | Each channel either shows an out-of-sample improvement (→ `apply`) or stays `inform`-only, documented either way |
+| **5. Prediction layer (D)** (tested on an SEC-based return; no skill, not shipped) | Price history source; feature store; logistic baseline → gradient boosting if justified; calibration; model card | L | Walk-forward report, reliability plot, model card in the UI |
+| **6. Hardening (rolling)** | Split `main.py` (**done**); one vectorized engine (**done**); `ruff` + `mypy` (**done**); CI on all branches (**done**); `pip-audit` / `npm audit` (**done**); Vitest + Playwright (**done**); pinned lockfiles (**done**) | M | CI enforces all of the above |
 
 Phase 0 comes first because every sentiment channel is measured *relative to* the fundamentals. With C1–C3 in place, any measured sentiment effect would mostly be fitting errors in the parser and the equity bridge.
 

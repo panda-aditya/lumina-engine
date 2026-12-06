@@ -85,7 +85,7 @@ Every field is optional. Leave an assumption `null` to use the company-specific 
 | `projection_years` | 3 – 15 | 10 if growth ≥ 30%, 7 if ≥ 15%, else 5 | Explicit forecast length. |
 | `treat_sbc_as_expense` | bool | `true` | Deduct stock-based compensation from free cash flow. |
 | `n_trials` | 100 – 20,000 | 5000 | Monte Carlo trials. |
-| `sentiment_mode` | `"apply"`, `"inform"` | `"apply"` | `apply`: the market multiple (public float ÷ revenue) sets the default near-term growth. `inform`: it's reported in `market_signals` but changes nothing. A `near_term_growth` you set wins either way. See [sentiment.md](sentiment.md). |
+| `sentiment_mode` | `"apply"`, `"inform"` | `"apply"` | `apply`: the market multiple (public float ÷ revenue) sets the default near-term growth, and the market's implied equity risk premium sets the discount rate. `inform`: both are reported in `market_signals` but change nothing (the premium is the fixed 5.5%). A `near_term_growth` you set wins either way. See [sentiment.md](sentiment.md). |
 
 Unknown fields are ignored. API keys can't go in the body.
 
@@ -98,7 +98,7 @@ Server-side keys, when configured, are used first. CORS allows the header for `F
 
 ### Response body
 
-Example: Datadog from its recorded SEC filings (public float from its FY2025 10-K), with a synthetic $140 price and 1.10 beta, and the regime readings of 3–4 December 2026 (abridged where marked).
+Example: Datadog from its recorded SEC filings (public float from its FY2025 10-K), with a synthetic $140 price and 1.10 beta, and the regime readings of 3–4 December 2026, from a store that doesn't yet hold Damodaran's implied premium, so the fixed 5.5% applies (abridged where marked). In `apply` mode with the premium published on 1 December 2026 (3.97%, nowcast 3.94% on 3 December), WACC would be 8.46% and the value $26.63.
 
 ```json
 {
@@ -177,11 +177,18 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
     { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 25.44 },
     "… up to 25 cells"
   ],
-  "sensitivities": { "near_term_growth": 46.0, "target_fcf_margin": 155.8, "terminal_growth": 124.0 },
+  "sensitivities": {
+    "near_term_growth": 46.0, "target_fcf_margin": 155.8, "terminal_growth": 124.0,
+    "equity_risk_premium": -173.4
+  },
   "market_signals": {
     "mode": "apply", "applied": true,
     "public_float": 43000000000, "public_float_as_of": "2025-06-30", "float_to_revenue": 12.547,
     "growth_without_market": 0.11, "growth_with_market": 0.1434,
+    "equity_risk_premium": {
+      "constant": 0.055, "published": null, "published_as_of": null,
+      "nowcast": null, "as_of": null, "applied": false
+    },
     "regime": [
       { "series": "BAA10Y", "label": "Corporate credit spread (Baa over 10-year Treasury)", "unit": "pp",
         "value": 1.52, "as_of": "2026-12-03", "percentile": 0.042, "reading": "tight" },
@@ -205,12 +212,13 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
 - **`market_expectations`** is the reverse DCF. `implied_near_term_growth` is the year-1 growth (fading like the base case) at which value equals the price, holding the margin at its applied value. `implied_target_margin` is the margin at which value equals the price, holding growth. Each is `null` when no value in range reproduces the price.
 - **`historical_financials.free_cash_flow`**: operating cash flow − capex − SBC (or without SBC, per the request); after-tax operating income when cash flows aren't reported; `null` when neither is. `metrics.fcf_basis` names the method used for the latest year.
 - **`sensitivity_grid`**: WACC ± 2 points × terminal growth ± 1 point. Cells where WACC is less than 1 point above terminal growth are omitted.
-- **`sensitivities`**: d(value per share)/d(assumption), per 1.0 of the assumption (divide by 100 for one percentage point). The dashboard uses them for its instant slider preview.
+- **`sensitivities`**: d(value per share)/d(assumption), per 1.0 of the assumption (divide by 100 for one percentage point). The dashboard uses them for its instant slider preview. `equity_risk_premium` is the local slope with respect to the premium; the static site uses it to preview switching `sentiment_mode`. Value is convex in the premium, so it is accurate for small changes only.
 - **`market_signals`** is what the market says, next to what the filings say ([sentiment.md](sentiment.md)):
   - `public_float` is the market value of non-affiliates' shares, from the latest 10-K's cover page, as of `public_float_as_of`. It's `null` when the 10-K doesn't report one, or it is more than 400 days older than the latest fiscal year end.
   - `float_to_revenue` is that float ÷ the latest annual revenue.
   - `growth_without_market` is the base-rate growth from size and recent growth alone; `growth_with_market` adds the market multiple (`null` without a float).
   - `applied` is true when the multiple set the default, that is, in `apply` mode with a float. Whether it set the growth used also depends on `assumptions.near_term_growth_source` being `base_rate`.
+  - `equity_risk_premium`: `published` is Damodaran's latest implied premium for the S&P 500 (dated `published_as_of`, the first of a month); `nowcast` moves it by the changes in credit spread, 10-year yield and VIX since then (to `as_of`, the latest of those readings); `constant` is the fixed 5.5%. `applied` is true when the nowcast is the premium in `wacc.equity_risk_premium` (`apply` mode). `published` and `nowcast` are `null` when no premium is stored or the latest is more than 100 days old; then the constant is used. For example, in `apply` mode on 6 December 2026: `{"constant": 0.055, "published": 0.0397, "published_as_of": "2026-12-01", "nowcast": 0.03938, "as_of": "2026-12-03", "applied": true}`.
   - `regime` holds credit spread, VIX and yield curve: the latest value, its percentile among daily values since 2009, and a reading. The reading is "tight", "calm" or "flat or inverted" below the 20th percentile, "wide", "fearful" or "steep" above the 80th, and "inverted" for a negative yield curve. These readings are context only: they made forecasts worse in testing, so they never change the valuation. The list is empty when the store has no regime data.
 - **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, a base-rate margin default, or a price that couldn't be refreshed (the stored price is used, and its date given).
 
