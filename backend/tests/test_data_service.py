@@ -10,6 +10,7 @@ import pytest
 from data_service import FAILURE_BACKOFF, DataService
 from demo_data import DEMO_RISK_FREE_RATE
 from jobs.ingest import run_ingestion
+from providers.alphavantage import MarketQuote
 from providers.base import ProviderError
 from schemas import ValuationRequest
 from store.repository import Repository
@@ -73,6 +74,22 @@ def test_failed_refresh_keeps_real_data_and_says_so(ingested, providers, clock) 
     response = build_valuation("AAPL", data.financials, data.market, data.risk_free_rate, False, ValuationRequest())
     assert not response.demo_mode.market_data
     assert any("couldn't be refreshed (rate_limited)" in w and "2026-12-04" in w for w in response.data_warnings)
+
+
+def test_a_quote_without_overview_uses_the_filing_and_a_noted_beta(repo, providers, clock, monkeypatch) -> None:
+    """A free Alpha Vantage key prices the stock but gets no overview: no
+    beta, no market cap, no share count."""
+    monkeypatch.setattr(
+        providers.market, "market_quote", lambda ticker: MarketQuote(230.0, "2026-12-04", 0.0, 0.0, None)
+    )
+    data = service(repo, providers, clock, refresh=False).load("AAPL", APPLE)
+    assert (data.market.price, data.market.beta, data.market.beta_is_default) == (230.0, 1.0, True)
+
+    response = build_valuation("AAPL", data.financials, data.market, data.risk_free_rate, False, ValuationRequest())
+    assert not response.demo_mode.market_data
+    assert response.wacc.reported_beta == 1.0
+    assert response.pipeline.shares_source.startswith("sec")
+    assert any("gave no beta" in w for w in response.data_warnings)
 
 
 def test_nothing_stored_and_fetch_fails_falls_back_to_demo(repo, providers, clock) -> None:

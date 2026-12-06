@@ -6,7 +6,7 @@
 flowchart LR
     subgraph Jobs["Ingestion (python -m jobs.ingest, cron or LUMINA_SCHEDULER)"]
         SEC["SEC EDGAR: ticker map + companyfacts"]
-        AV["Alpha Vantage: GLOBAL_QUOTE + OVERVIEW"]
+        AV["Alpha Vantage: GLOBAL_QUOTE (+ OVERVIEW on paid plans)"]
         FRED["FRED public CSV: DGS10 + regime series"]
     end
     Jobs --> Store[("Point-in-time store (SQLite)")]
@@ -79,7 +79,7 @@ Anything fetched recently is skipped. The tickers come from `universe.txt` plus 
 `providers/` is the one interface to vendors. Each provider:
 - rate-limits its own calls (SEC: 10/s; FRED: 2/s; Damodaran: 1/s; Alpha Vantage: 1/s plus the daily budget);
 - retries connection errors, 429s and 5xx responses with exponential backoff, honouring `Retry-After`;
-- raises `ProviderError` with a stable reason (`no_api_key`, `rate_limited`, `not_found`, `invalid_response`, `request_failed`) and a redacted message.
+- raises `ProviderError` with a stable reason (`no_api_key`, `rate_limited`, `not_found`, `invalid_response`, `request_failed`; Alpha Vantage adds `premium_endpoint`) and a redacted message.
 
 Providers never fall back to demo data: that decision belongs to `data_service.py`.
 

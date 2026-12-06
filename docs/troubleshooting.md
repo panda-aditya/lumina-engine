@@ -25,7 +25,14 @@ Either SEC's live ticker→CIK mapping call failed and the ticker isn't in the b
 Check `demo_mode.market_data_reason` / `demo_mode.financials_reason` in the response (or the dashboard's data-source indicator). Common causes:
 - `no_api_key` — `.env` wasn't picked up; confirm the file is at `backend/.env` (not `.env.example`) and restart the server — env vars are only read at startup
 - `rate_limited` — Alpha Vantage's free tier allows 25 calls/day; this resets daily, not per restart
+- `premium_endpoint` — Alpha Vantage refused the price endpoint for this key's plan
 - `request_failed` / `fetch_failed` — a network-level failure reaching the provider
+
+**The static site shows only "DEMO"**
+The site's build couldn't value any ticker with live data. Open the latest **Deploy site** run in the Actions tab: the "Build valuation snapshots" step logs why each ticker was skipped (`no live price (rate_limited)`, `no live price (premium_endpoint)`, `no live filings (fetch_failed)`). Check that the secret is a repository secret named exactly `ALPHA_VANTAGE_API_KEY` (Settings → Secrets and variables → Actions), not an environment secret. A key that ran out of its 25 calls works again the next day.
+
+**"No beta" note in Data notes**
+A free Alpha Vantage key gets the price but not the company overview, which has beta, so 1.0 (the market average) is used for the discount rate.
 
 **A valuation number looks wildly wrong (e.g. absurdly high or low)**
 Check, in order:
@@ -37,7 +44,7 @@ Check, in order:
 If a figure disagrees with the 10-K, record the filing as a fixture (`python scripts/record_sec_fixtures.py TICKER`) and add a golden test in `tests/test_sec_parser.py`.
 
 **"Market data couldn't be refreshed (rate_limited)" in Data notes**
-The stored price is being served because today's Alpha Vantage budget (25 calls on the free tier, 2 per ticker) is used up. The note gives the price's date. Quotes refresh oldest-first on the next run. `GET /api/data/status` shows `alpha_vantage_calls_today`.
+The stored price is being served because today's Alpha Vantage budget (25 calls on the free tier, 1 per ticker on a free key) is used up. The note gives the price's date. Quotes refresh oldest-first on the next run. `GET /api/data/status` shows `alpha_vantage_calls_today`.
 
 **The data looks out of date**
 Check `GET /api/data/status`: `recent_runs` shows each ingestion job's last status and errors. Run `python -m jobs.ingest --force` to refresh everything now, or `python -m jobs.ingest AAPL --only sec --force` for one company. With `LUMINA_SCHEDULER=on`, stale data is refreshed by the daily job only; set `LUMINA_REFRESH_ON_REQUEST=on` to also refresh during requests.

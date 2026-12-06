@@ -13,7 +13,7 @@ name: Deploy site
 #   - optional secret SEC_USER_AGENT: "Your Name your@email" (SEC asks for
 #     a contact address).
 #   - optional variable SNAPSHOT_TICKERS: e.g. "AAPL MSFT NVDA" (at most
-#     ~12 on the free key's 25 calls a day).
+#     ~20 on the free key's 25 calls a day).
 
 on:
   push:

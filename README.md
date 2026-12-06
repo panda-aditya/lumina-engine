@@ -73,7 +73,7 @@ Data flow, the math step by step, and module responsibilities: [docs/architectur
 |---|---|
 | Backend | Python 3.11+, FastAPI, Pydantic v2, NumPy, SQLite, Uvicorn, requests, python-dotenv |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, SWR, Framer Motion |
-| External APIs | SEC EDGAR (`companyfacts`, XBRL frames, ticker→CIK map, Form 4 datasets), Alpha Vantage (`GLOBAL_QUOTE`, `OVERVIEW`), FRED public CSV (`DGS10`, `BAA10Y`, `VIXCLS`, `T10Y2Y`), Damodaran's implied ERP spreadsheet; for research only, FINRA short interest and the GDELT news API |
+| External APIs | SEC EDGAR (`companyfacts`, XBRL frames, ticker→CIK map, Form 4 datasets), Alpha Vantage (`GLOBAL_QUOTE`; `OVERVIEW` on paid plans), FRED public CSV (`DGS10`, `BAA10Y`, `VIXCLS`, `T10Y2Y`), Damodaran's implied ERP spreadsheet; for research only, FINRA short interest and the GDELT news API |
 | Quality | pytest, ruff, mypy, pip-audit, Vitest, ESLint, npm audit, Playwright smoke test, GitHub Actions |
 | Hosting | GitHub Pages (static export), or the full app anywhere Python and Node run |
 
@@ -251,7 +251,7 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - Built for operating companies; not designed for banks, insurers or REITs.
 - No explicit buyback or dilution forecast: today's diluted share count is held flat.
 - Operating leases aren't in the equity bridge yet (finance leases are, where tagged with debt), and the exit-multiple cross-check uses a generic 6× EV/Revenue.
-- Alpha Vantage's free tier gives the latest daily close, not intraday prices, and allows 25 calls a day (12 tickers' quotes); larger universes refresh oldest-first over several days.
+- Alpha Vantage's free tier gives the latest daily close, not intraday prices, and allows 25 calls a day (about 20 tickers' prices); larger universes refresh oldest-first over several days. A free key no longer gets the company overview, so beta is 1.0 for every company (noted in the app) unless the key's plan includes it.
 - The forecasts are measured, and the [backtest](docs/base-rates.md) shows what's left:
   - growth is under-forecast by about 3 points a year at 3–5 years, because paths fade to 2.5% terminal growth while 2019–2025 nominal growth ran higher;
   - the P10–P90 band holds 68% of 5-year outcomes, against 80%;

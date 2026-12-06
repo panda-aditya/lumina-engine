@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -99,8 +100,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     logger.warning("%s: unknown ticker, skipped", ticker)
                     continue
                 data = service.load(ticker, cik)
-                if data.financials.is_demo_data or data.market.is_demo_data:
-                    logger.warning("%s: no live filings or price, skipped", ticker)
+                if data.financials.is_demo_data:
+                    logger.warning("%s: no live filings (%s), skipped", ticker, data.financials.demo_reason)
+                    continue
+                if data.market.is_demo_data:
+                    logger.warning("%s: no live price (%s), skipped", ticker, data.market.demo_reason)
                     continue
                 try:
                     write(args.out, ticker, snapshot(ticker, data))
@@ -110,6 +114,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 built.append(ticker)
                 logger.info("%s: built", ticker)
 
+    if not args.demo and not built and os.environ.get("GITHUB_ACTIONS") == "true":
+        # An annotation on the workflow run, so a site that fell back to the
+        # demo company doesn't look like a successful build.
+        print(
+            "::warning::No ticker could be valued with live data, so the site shows only the demo company. "
+            "The build log says why for each ticker."
+        )
     if args.demo or not built:
         write(args.out, DEMO_TICKER, snapshot(DEMO_TICKER, demo_data()))
         built.append(DEMO_TICKER)

@@ -82,8 +82,9 @@ class DemoModeFlags(BaseModel):
     market_data_reason: str | None = Field(
         None,
         description=(
-            "Why market_data is demo: 'no_api_key', 'rate_limited', 'invalid_response', 'request_failed', or a "
-            "financials reason when the consistency guard switched both sources to demo. None when live."
+            "Why market_data is demo: 'no_api_key', 'rate_limited', 'premium_endpoint', 'invalid_response', "
+            "'request_failed', or a financials reason when the consistency guard switched both sources to demo. "
+            "None when live."
         ),
     )
     financials_reason: str | None = Field(

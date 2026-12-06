@@ -149,19 +149,68 @@ def alpha_vantage(http: FakeHttp, quota=None, key: str = "KEY") -> AlphaVantageP
     return AlphaVantageProvider(key, quota=quota, http_get=http, sleep=lambda s: None, min_interval=0)
 
 
+PREMIUM_NOTE = {
+    "Information": "Thank you for using Alpha Vantage! This is a premium endpoint. You may subscribe to any of "
+    "the premium plans at https://www.alphavantage.co/premium/ to instantly unlock all premium endpoints"
+}
+BURST_NOTE = {
+    "Information": "Thank you for using Alpha Vantage! Please consider spreading out your free API requests more "
+    "sparingly (1 request per second). You may subscribe to any of the premium plans at "
+    "https://www.alphavantage.co/premium/ to lift the free key rate limit (25 requests per day), raise the "
+    "per-second burst limit, and instantly unlock all premium endpoints"
+}
+
+
 def test_alpha_vantage_quote_combines_both_endpoints() -> None:
-    http = FakeHttp(FakeResponse(200, OVERVIEW), FakeResponse(200, QUOTE))
+    http = FakeHttp(FakeResponse(200, QUOTE), FakeResponse(200, OVERVIEW))
     quote = alpha_vantage(http).market_quote("AAPL")
     assert (quote.price, quote.price_as_of, quote.beta) == (205.5, "2026-12-04", 1.2)
     assert quote.shares_outstanding == 15e9
-    assert [r["params"]["function"] for r in http.requests] == ["OVERVIEW", "GLOBAL_QUOTE"]
+    assert [r["params"]["function"] for r in http.requests] == ["GLOBAL_QUOTE", "OVERVIEW"]
 
 
 def test_alpha_vantage_derives_an_undated_price_without_a_quote() -> None:
-    limited = {"Information": "Our standard API rate limit is 25 requests per day."}
-    quote = alpha_vantage(FakeHttp(FakeResponse(200, OVERVIEW), FakeResponse(200, limited))).market_quote("AAPL")
+    empty = {"Global Quote": {}}
+    quote = alpha_vantage(FakeHttp(FakeResponse(200, empty), FakeResponse(200, OVERVIEW))).market_quote("AAPL")
     assert quote.price == pytest.approx(200.0)
     assert quote.price_as_of is None
+
+
+def test_alpha_vantage_prices_without_the_premium_overview_and_stops_asking() -> None:
+    """A free key: OVERVIEW answers "premium endpoint". The price still comes
+    from GLOBAL_QUOTE, and the next quote doesn't spend a call on OVERVIEW."""
+    http = FakeHttp(FakeResponse(200, QUOTE), FakeResponse(200, PREMIUM_NOTE), FakeResponse(200, QUOTE))
+    provider = alpha_vantage(http)
+    first = provider.market_quote("AAPL")
+    assert (first.price, first.price_as_of, first.beta, first.shares_outstanding) == (205.5, "2026-12-04", None, 0.0)
+    provider.market_quote("MSFT")
+    assert [r["params"]["function"] for r in http.requests] == ["GLOBAL_QUOTE", "OVERVIEW", "GLOBAL_QUOTE"]
+
+
+def test_alpha_vantage_premium_price_endpoint_is_reported() -> None:
+    http = FakeHttp(FakeResponse(200, PREMIUM_NOTE), FakeResponse(200, PREMIUM_NOTE))
+    with pytest.raises(ProviderError) as info:
+        alpha_vantage(http).market_quote("AAPL")
+    assert info.value.reason == "premium_endpoint"
+    assert "GLOBAL_QUOTE" in str(info.value)
+
+
+def test_alpha_vantage_waits_and_retries_once_after_a_burst_answer() -> None:
+    waits: list[float] = []
+    http = FakeHttp(FakeResponse(200, BURST_NOTE), FakeResponse(200, QUOTE), FakeResponse(200, OVERVIEW))
+    provider = AlphaVantageProvider("KEY", http_get=http, sleep=waits.append, min_interval=0)
+    assert provider.market_quote("AAPL").price == 205.5
+    assert waits == [2.0]
+    assert [r["params"]["function"] for r in http.requests] == ["GLOBAL_QUOTE", "GLOBAL_QUOTE", "OVERVIEW"]
+
+
+def test_alpha_vantage_daily_limit_on_the_price_stops_the_quote() -> None:
+    limited = {"Information": "Our standard API rate limit is 25 requests per day."}
+    http = FakeHttp(FakeResponse(200, limited))
+    with pytest.raises(ProviderError) as info:
+        alpha_vantage(http).market_quote("AAPL")
+    assert info.value.reason == "rate_limited"
+    assert len(http.requests) == 1  # OVERVIEW would be refused the same way
 
 
 def test_alpha_vantage_rate_limit_note_is_typed() -> None:
@@ -189,7 +238,7 @@ def test_alpha_vantage_without_key_makes_no_call() -> None:
 
 def test_alpha_vantage_missing_beta_is_none() -> None:
     overview = {**OVERVIEW, "Beta": "None"}
-    quote = alpha_vantage(FakeHttp(FakeResponse(200, overview), FakeResponse(200, QUOTE))).market_quote("AAPL")
+    quote = alpha_vantage(FakeHttp(FakeResponse(200, QUOTE), FakeResponse(200, overview))).market_quote("AAPL")
     assert quote.beta is None
 
 

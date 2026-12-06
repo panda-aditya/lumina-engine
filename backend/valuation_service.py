@@ -335,6 +335,11 @@ def build_valuation(
 
     # --- Discount rate -----------------------------------------------------
     beta = float(np.clip(market.beta, *BETA_BOUNDS))
+    if market.beta_is_default and not market.is_demo_data:
+        warnings.append(
+            "The market-data provider gave no beta for this company (a free Alpha Vantage key doesn't include "
+            "it), so 1.0, the market average, is used for the discount rate."
+        )
     if beta != market.beta:
         warnings.append(
             f"Reported beta {market.beta:.2f} is outside [{BETA_BOUNDS[0]}, {BETA_BOUNDS[1]}]; {beta:.2f} is used "

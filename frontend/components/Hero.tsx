@@ -37,6 +37,7 @@ export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstim
   const demoReasonMessages: Record<string, string> = {
     no_api_key: "Demo data — no API key configured in the backend's .env",
     rate_limited: "Demo data — Alpha Vantage rate limit reached, try again shortly",
+    premium_endpoint: "Demo data — Alpha Vantage's price endpoint needs a paid plan for this key",
     invalid_response: "Demo data — Alpha Vantage returned an unexpected response",
     request_failed: "Demo data — couldn't reach the live data provider",
     fetch_failed: "Demo data — couldn't reach SEC EDGAR",

@@ -202,6 +202,7 @@ class DataService:
             market_cap=snapshot.market_cap if snapshot.market_cap else snapshot.price * shares,
             shares_outstanding=shares,
             beta=snapshot.beta if snapshot.beta is not None else 1.0,
+            beta_is_default=snapshot.beta is None,
             is_demo_data=False,
             price_as_of_date=snapshot.price_as_of,
             stale_reason=reason,
