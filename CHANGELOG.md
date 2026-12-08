@@ -35,6 +35,7 @@ All notable changes to Lumina Engine are documented here. Pre-1.0 development (b
 - **Static site:**
   - company buttons for the snapshot tickers replace the ticker box, and the address carries the company (`?ticker=MSFT`), so a link opens on it (in the full app too);
   - the hero says the data is a snapshot from the site's build, not live, with the price date;
+  - a footer saying it is for education and research, not investment advice, with the data sources and a link to the code (the README says the same and links the live site);
   - two metric cards per row on phones, a shorter distribution chart, a clean highlight on the sensitivity table's central cell, and regime percentiles as ordinals ("1st", "22nd", not "1th").
 - Backend tests: 214 → 270. Frontend tests: 11 → 13.
 

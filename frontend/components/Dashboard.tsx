@@ -164,6 +164,27 @@ export default function Dashboard({
           </div>
         </div>
       </main>
+
+      <footer className="mt-auto border-t border-border">
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 text-xs leading-relaxed text-muted sm:px-8">
+          <p>
+            <span className="font-medium text-ink">For education and research only, not investment advice.</span>{" "}
+            Valuations are model estimates from public data (SEC filings, Alpha Vantage prices, FRED rates, Aswath
+            Damodaran&apos;s equity risk premium) and can be wrong or out of date. Do your own research before making
+            any investment decision.
+          </p>
+          <p className="mt-2">
+            <a
+              href="https://github.com/panda-aditya/lumina-engine"
+              className="underline decoration-border underline-offset-2 hover:text-ink"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Source code and methodology
+            </a>
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }

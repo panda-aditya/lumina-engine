@@ -5,6 +5,8 @@
 ![CI](https://github.com/panda-aditya/lumina-engine/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
+> **For education and research only, not investment advice.** Valuations are model estimates from public data and can be wrong or out of date.
+
 ## Overview
 
 Lumina Engine values a company from its own filings. It reads the company's annual history from SEC EDGAR (revenue, operating cash flow, capex, stock-based compensation, the balance sheet and the diluted share count), builds a free-cash-flow DCF from it, discounts at a CAPM-based WACC, and bridges enterprise value to equity value per share. Every default is company-specific and tested against outcomes. Growth is what companies of the same size, recent growth and **market valuation** actually did next year (a base rate, from every US SEC filer since 2009), not the company's recent growth taken at face value. The margin is its actual free-cash-flow margin.
@@ -15,7 +17,7 @@ One number is never the whole answer, so the engine also:
 
 A [point-in-time backtest](docs/base-rates.md) measures the forecasts against what actually happened. Market sentiment enters the same way: a signal changes the valuation only if it improves that measurement out of sample. The market's own valuation of the company did, so it sets the default growth; insider trades and the market regime (credit spreads, VIX, yield curve) didn't, so the regime is shown for context only. [Results](docs/sentiment.md).
 
-**Live demo:** once deployed, the static site is at `https://panda-aditya.github.io/lumina-engine/` (setup: [docs/deployment.md](docs/deployment.md)).
+**Live demo:** <https://panda-aditya.github.io/lumina-engine/>: ten companies, revalued each weekday from that day's closing prices ([how it's deployed](docs/deployment.md)). To value any other US company, run it locally ([Installation](#installation)).
 
 ## Key features
 
