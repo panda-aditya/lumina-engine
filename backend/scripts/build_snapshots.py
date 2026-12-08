@@ -9,11 +9,13 @@ index.json listing what was built.
 
 Data: SEC (no key), FRED's public CSV (no key) and Alpha Vantage for the
 price and beta (ALPHA_VANTAGE_API_KEY; the free tier allows 25 calls a
-day, about 20 tickers). A ticker that can't be valued with live data now
-(e.g. the day's calls are used up) keeps the snapshot the site already
-publishes, when --previous (or PREVIOUS_SNAPSHOTS_URL) gives the site's
-snapshots URL and that snapshot still matches the response schema;
-otherwise it is left out, never published with demo data. With --demo (or
+day, about 20 tickers). A ticker whose price can't be had now (e.g. the
+day's calls are used up) keeps the price, its date and the beta of the
+snapshot the site already publishes, when --previous (or
+PREVIOUS_SNAPSHOTS_URL) gives the site's snapshots URL and that snapshot
+still matches the response schema, and is valued again with today's
+filings and model; otherwise it is left out, never published with demo
+data. With --demo (or
 when no ticker could be built) the fictional demo company is published as
 DEMO, clearly flagged as demo data in the app.
 
@@ -32,6 +34,7 @@ import os
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -42,6 +45,7 @@ from pydantic import ValidationError
 from data_service import DataService, ExternalData
 from demo_data import DEMO_RISK_FREE_RATE, demo_financial_history, demo_market_snapshot
 from jobs.ingest import Providers
+from models import MarketSnapshot
 from schemas import ValuationRequest, ValuationResponse
 from sentiment import SENTIMENT_MODES
 from settings import BACKEND_DIR, Settings
@@ -100,31 +104,51 @@ def previous_snapshot(base_url: str, ticker: str, get: Callable[..., Any] = requ
     return body
 
 
+def published_market(body: Snapshot) -> MarketSnapshot:
+    """The market data a published snapshot was valued with: the price, the
+    trading day it is from and the measured beta (before adjusting)."""
+    published = ValuationResponse.model_validate(body["apply"])
+    from_market = published.pipeline.shares_source == "market_data"
+    return MarketSnapshot(
+        price=published.company_current_price,
+        market_cap=0.0,
+        shares_outstanding=published.pipeline.diluted_shares if from_market else 0.0,
+        beta=published.wacc.reported_beta,
+        is_demo_data=False,
+        price_as_of_date=published.price_as_of_date,
+        beta_is_default=any(w.startswith("No beta could be measured") for w in published.data_warnings),
+    )
+
+
 def build(
     tickers: Sequence[str],
-    value: Callable[[str], Snapshot | None],
+    value: Callable[[str, Snapshot | None], Snapshot | None],
     previous: Callable[[str], Snapshot | None] | None = None,
 ) -> tuple[dict[str, Snapshot], list[str]]:
-    """ticker -> snapshot, valued now or else kept from the published site,
-    and the tickers that were kept."""
+    """ticker -> snapshot, valued with today's price or else with the price
+    the published site has (`value(ticker, published snapshot)`), and the
+    tickers whose price was kept. Either way it is valued with today's
+    filings and model."""
     snapshots: dict[str, Snapshot] = {}
     kept: list[str] = []
     for ticker in tickers:
-        body = value(ticker)
+        body = value(ticker, None)
         if body is None and previous is not None:
-            body = previous(ticker)
+            old = previous(ticker)
+            body = value(ticker, old) if old is not None else None
             if body is not None:
                 kept.append(ticker)
-                logger.warning(
-                    "%s: kept the published snapshot (price from %s)", ticker, body["apply"].get("price_as_of_date")
-                )
+                as_of = body["apply"]["price_as_of_date"]
+                logger.warning("%s: kept the published price, from %s, and valued it again", ticker, as_of)
         if body is not None:
             snapshots[ticker] = body
     return snapshots, kept
 
 
-def value_now(service: DataService, ticker: str) -> Snapshot | None:
-    """Both modes valued with live data now, or None (with the reason logged)."""
+def value_now(service: DataService, ticker: str, published: Snapshot | None = None) -> Snapshot | None:
+    """Both modes valued with live data now, or None (with the reason
+    logged). With `published`, the site's snapshot for the ticker, its
+    market data is used if no live price can be had."""
     cik = service.resolve_cik(ticker)
     if not cik:
         logger.warning("%s: unknown ticker", ticker)
@@ -133,7 +157,9 @@ def value_now(service: DataService, ticker: str) -> Snapshot | None:
     if data.financials.is_demo_data:
         logger.warning("%s: no live filings (%s)", ticker, data.financials.demo_reason)
         return None
-    if data.market.is_demo_data:
+    if data.market.is_demo_data and published is not None:
+        data = replace(data, market=published_market(published))
+    elif data.market.is_demo_data:
         logger.warning("%s: no live price (%s)", ticker, data.market.demo_reason)
         return None
     try:
@@ -185,7 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo = Repository(Path(tmp) / "snapshots.db")
             service = DataService(repo, Providers.from_settings(settings, repo), refresh_on_request=True)
             tickers = [t.upper() for t in (args.tickers or DEFAULT_TICKERS)]
-            snapshots, kept = build(tickers, lambda t: value_now(service, t), previous)
+            snapshots, kept = build(tickers, lambda t, m: value_now(service, t, m), previous)
         for ticker, body in snapshots.items():
             write(args.out, ticker, body)
             built.append(ticker)
@@ -200,7 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         elif kept:
             print(
-                f"::warning::Not valued today, so the site keeps their published snapshots: {', '.join(kept)}. "
+                f"::warning::No price today, so the site values these at their published prices: {', '.join(kept)}. "
                 "The build log says why."
             )
     if args.demo or not built:

@@ -110,15 +110,15 @@ The nowcast beat last month's value in every one of the 15 years. Its coefficien
 
 In the app, the ingestion stores each published premium, and a valuation adds the changes in the three FRED series since its publication date. A premium more than 100 days old isn't used, and the result is kept within 2–9%. The coefficients and the test above are in `backend/erp_nowcast.json`; `python -m evaluation.erp` refits and rewrites it.
 
-**What it changes.** A premium of about 4% instead of 5.5% lowers the cost of equity by 1.5 points times beta, so values rise. On the test suite's recorded filings with synthetic prices (`backend/tests/test_api.py`), at the published 3.97%:
+**What it changes.** A premium of about 4% instead of 5.5% lowers the cost of equity by 1.5 points times beta, so values rise. On the test suite's recorded filings with synthetic prices (`backend/tests/test_api.py`), at the published 3.97% (beta as measured, with the adjusted beta the discount rate uses in brackets):
 
 | Company | Beta | WACC | Value per share |
 |---|---:|---:|---:|
-| Apple | 1.2 | 10.65% → 8.86% | 111.30 → 141.07 (+27%) |
-| Microsoft | 0.9 | 9.10% → 7.74% | 175.40 → 219.76 (+25%) |
-| NVIDIA | 1.8 | 14.03% → 11.29% | 69.74 → 93.13 (+34%) |
-| Datadog | 1.1 | 10.14% → 8.49% | 23.25 → 26.68 (+15%) |
-| Walmart | 0.6 | 7.30% → 6.44% | 26.49 → 33.55 (+27%) |
+| Apple | 1.2 (1.13) | 10.30% → 8.60% | 119.85 → 151.94 (+27%) |
+| Microsoft | 0.9 (0.93) | 9.28% → 7.87% | 238.52 → 308.13 (+29%) |
+| NVIDIA | 1.8 (1.54) | 12.59% → 10.25% | 85.18 → 114.10 (+34%) |
+| Datadog | 1.1 (1.07) | 9.97% → 8.36% | 23.55 → 27.03 (+15%) |
+| Walmart | 0.6 (0.73) | 7.98% → 6.93% | 33.93 → 44.04 (+30%) |
 
 This test is weaker than the growth tests above: it shows the app tracks the market's premium closely, not that valuations at that premium predict anything better. Using it is a choice for consistency with today's prices. When the market prices stocks richly, the implied premium is low and every DCF value rises with it. "Inform" mode keeps 5.5%, and the Market Signals panel shows both figures. The response's `sensitivities.equity_risk_premium` gives the value change per unit of premium, so the static site's preview can switch modes without the backend.
 

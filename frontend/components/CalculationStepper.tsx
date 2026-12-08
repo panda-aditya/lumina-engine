@@ -44,6 +44,8 @@ export default function CalculationStepper({
   isEstimate,
 }: CalculationStepperProps) {
   const lastYear = p.base_fiscal_year + p.projection_years;
+  // Growth spending the terminal value no longer needs, added to the final year's margin.
+  const release = p.terminal_fcf_margin - assumptions.target_fcf_margin;
   const steps = [
     {
       n: "01",
@@ -71,7 +73,10 @@ export default function CalculationStepper({
       label: "PV of Terminal Value",
       value: p.pv_terminal,
       format: formatCompactCurrency,
-      caption: `${formatPercent(p.terminal_value_share, 0)} of enterprise value · ${formatPercent(assumptions.terminal_growth)} perpetual growth`,
+      caption:
+        `${formatPercent(p.terminal_value_share, 0)} of enterprise value · ${formatPercent(assumptions.terminal_growth)} ` +
+        `perpetual growth at a ${formatPercent(p.terminal_fcf_margin)} FCF margin` +
+        (release > 0.0005 ? ` (${formatPercent(release)} of revenue no longer spent on growth)` : ""),
     },
     {
       n: "05",
@@ -85,7 +90,9 @@ export default function CalculationStepper({
       label: "Per Share",
       value: valuePerShare,
       format: formatPrice,
-      caption: `÷ ${formatShares(p.diluted_shares)} shares (${SHARE_SOURCES[p.shares_source]})`,
+      caption:
+        `÷ ${formatShares(p.diluted_shares)} shares (${SHARE_SOURCES[p.shares_source]})` +
+        (p.equity_value < 0 ? " · below zero, so $0: a share can't be worth less" : ""),
     },
   ];
 
@@ -104,23 +111,23 @@ export default function CalculationStepper({
 
       <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-3">
         {steps.map((step) => (
-            <div key={step.n} className="relative flex flex-col">
-              <div className="flex items-center gap-2">
-                <span className="font-data flex h-6 w-6 items-center justify-center rounded-full border border-border bg-canvas text-[10px] text-muted">
-                  {step.n}
-                </span>
-                <span className="text-xs font-medium text-muted">{step.label}</span>
-              </div>
-              <div
-                className={`font-data mt-3 text-xl font-semibold transition-opacity ${
-                  isEstimate ? "text-ink/60" : "text-ink"
-                }`}
-              >
-                {isEstimate && <span className="text-muted">~</span>}
-                <AnimatedFigure value={step.value} format={step.format} />
-              </div>
-              <p className="font-data mt-1 text-[11px] leading-snug text-muted">{step.caption}</p>
+          <div key={step.n} className="relative flex flex-col">
+            <div className="flex items-center gap-2">
+              <span className="font-data flex h-6 w-6 items-center justify-center rounded-full border border-border bg-canvas text-[10px] text-muted">
+                {step.n}
+              </span>
+              <span className="text-xs font-medium text-muted">{step.label}</span>
             </div>
+            <div
+              className={`font-data mt-3 text-xl font-semibold transition-opacity ${
+                isEstimate ? "text-ink/60" : "text-ink"
+              }`}
+            >
+              {isEstimate && <span className="text-muted">~</span>}
+              <AnimatedFigure value={step.value} format={step.format} />
+            </div>
+            <p className="font-data mt-1 text-[11px] leading-snug text-muted">{step.caption}</p>
+          </div>
         ))}
       </div>
 

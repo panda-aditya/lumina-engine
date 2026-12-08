@@ -9,11 +9,11 @@
 
 **Data-source badge.** Whether financials, market data and the risk-free rate are live or demo, and why if demo (no key configured, rate limit, invalid response, network failure). Demo data is a deliberate fallback, not an error, and it is never mixed with live data: if one source is demo, the whole valuation uses the fictional demo company.
 
-**Hero headline.** The company, its value per share (the base-case DCF) and the gap to the current price.
+**Hero headline.** The company, its value per share (the base-case DCF), the gap to the current price, and the reverse DCF in one line: the revenue growth a year the price implies for 10 years, next to the growth the model assumes over the same 10 years. Value per share is never below $0; when the cash flows, net of debt, are worth less than nothing, a data note says so.
 
 **Metrics grid.**
 - Value per share, with an exit-multiple cross-check.
-- WACC, with cost of equity, beta and the company's actual debt weight.
+- WACC, with cost of equity, beta (adjusted toward 1, with the measured value in brackets) and the company's actual debt weight.
 - Margin of safety: value per share vs. price.
 - The stock's current EV/Revenue next to the generic exit multiple.
 
@@ -26,7 +26,7 @@
 - *Apply / Inform only*: **Apply** (the default) uses the multiple and the market's premium; **Inform only** shows them without using them. Either way, a growth rate you set on the slider wins.
 - *Market regime (context only)*: the corporate credit spread, the VIX and the yield curve, each with where it sits among daily values since 2009 ("tight", "calm", "inverted" and so on). They didn't improve forecasts in testing, so they never change the valuation.
 
-**What the Market Is Pricing In.** The reverse DCF. It shows the near-term revenue growth today's price implies, next to the company's recent growth (the same kind of number), and the FCF margin the price implies, next to today's margin. If the price needs much faster growth than the company has been delivering, or a margin it has never reached, that tells you what the market is betting on.
+**What the Market Is Pricing In.** The reverse DCF, over 10 years (or the forecast, if longer). It shows the revenue growth a year today's price implies, next to the growth the model assumes over the same years and the company's recent growth, and the FCF margin the price implies by year 10, next to today's margin. If the price needs faster growth than the company has been delivering, kept up for 10 years, or a margin it has never reached, that tells you what the market is betting on.
 
 **Revenue trajectory.** Reported revenue flowing into the projection, with a "today" marker. Hover a bar for revenue and free cash flow.
 
@@ -34,7 +34,7 @@
 1. final-year revenue;
 2. final-year FCF;
 3. present value of the forecast;
-4. present value of the terminal value (and its share of enterprise value);
+4. present value of the terminal value (and its share of enterprise value), with the FCF margin it uses: the final year's, plus the growth spending that growth at the terminal rate no longer needs;
 5. equity value (enterprise value + cash − debt − minority interest);
 6. value per share (÷ diluted shares).
 

@@ -70,14 +70,21 @@ from valuation_engine import (
     yoy_growth_rates,
 )
 
+# Measured betas drift toward the market's 1.0 over time, and the ones far
+# from it are partly measurement noise, so the discount rate uses Blume's
+# adjusted beta, 0.67 x measured + 0.33 (the weights Bloomberg and
+# Value Line publish). The measured value is kept for display.
+BETA_SHRINK = 0.67
 # Betas outside this band (thin trading, negative betas) give discount
-# rates no DCF should use; the reported value is kept for display.
+# rates no DCF should use.
 BETA_BOUNDS = (0.3, 3.0)
 # The Gordon terminal value needs WACC comfortably above terminal growth.
 MIN_WACC_TERMINAL_SPREAD = 0.01
 # Market share count vs. SEC share count outside this band suggests a
 # split since the latest filing.
 SHARE_MISMATCH_BAND = (0.6, 1.67)
+# What the price implies is solved on a forecast at least this long.
+IMPLIED_WINDOW_YEARS = 10
 
 
 @dataclass(frozen=True)
@@ -290,6 +297,24 @@ def _finite(value: float, fallback: float = 0.0) -> float:
     return value if math.isfinite(value) else fallback
 
 
+def adjusted_beta(measured: float) -> float:
+    """Blume's adjustment: two-thirds of the measured beta, one third of the
+    market's 1.0. A beta of 1.0 is unchanged."""
+    return BETA_SHRINK * measured + (1.0 - BETA_SHRINK)
+
+
+def _signed_billions(value: float) -> str:
+    sign = "-" if value < 0 else ""
+    return f"{sign}${abs(value) / 1e9:,.1f}B"
+
+
+def _average_growth(final_revenue: float, base_revenue: float, years: int) -> float:
+    """Average annual growth from `base_revenue` to `final_revenue` over `years`."""
+    if base_revenue <= 0 or final_revenue <= 0 or years <= 0:
+        return 0.0
+    return float((final_revenue / base_revenue) ** (1.0 / years) - 1.0)
+
+
 def _sensitivity_grid(
     company: CompanyInputs,
     near_term_growth: float,
@@ -310,7 +335,7 @@ def _sensitivity_grid(
         return []
     values = run_dcf(company, near_term_growth, target_margin, g, w, years).value_per_share
     return [
-        SensitivityPoint(wacc=float(wi), terminal_growth=float(gi), value_per_share=float(v))
+        SensitivityPoint(wacc=float(wi), terminal_growth=float(gi), value_per_share=max(float(v), 0.0))
         for wi, gi, v in zip(w, g, values, strict=True)
         if math.isfinite(v)
     ]
@@ -378,16 +403,17 @@ def build_valuation(
         warnings.append("No usable cash-flow history: the margin path starts at the target margin.")
 
     # --- Discount rate -----------------------------------------------------
-    beta = float(np.clip(market.beta, *BETA_BOUNDS))
+    adjusted = adjusted_beta(market.beta)
+    beta = float(np.clip(adjusted, *BETA_BOUNDS))
     if market.beta_is_default and not market.is_demo_data:
         warnings.append(
             "No beta could be measured for this company (it needs three years of monthly prices, and the "
             "market-data provider may not supply them), so 1.0, the market average, is used for the discount rate."
         )
-    if beta != market.beta:
+    if beta != adjusted:
         warnings.append(
-            f"The market beta {market.beta:.2f} is outside [{BETA_BOUNDS[0]}, {BETA_BOUNDS[1]}]; {beta:.2f} is used "
-            "for the discount rate."
+            f"The adjusted beta {adjusted:.2f} (measured {market.beta:.2f}) is outside "
+            f"[{BETA_BOUNDS[0]}, {BETA_BOUNDS[1]}]; {beta:.2f} is used for the discount rate."
         )
     equity_market_value = market.price * shares.shares
     debt_weight = market_debt_weight(equity_market_value, debt) if balance else DEFAULT_DEBT_WEIGHT
@@ -414,11 +440,22 @@ def build_valuation(
         starting_margin=starting_margin,
         net_cash=cash - debt - minority,
         shares=shares.shares,
+        reinvestment=profile.reinvestment,
+        reinvestment_growth=profile.reinvestment_growth,
     )
     base = run_dcf(company, near_term_growth, target_margin, terminal_growth, wacc.wacc, years)
-    base_value = float(base.value_per_share[0])
-    exit_value = float(
-        exit_multiple_value_per_share(company, base, wacc.wacc, years, DEFAULT_EV_REVENUE_EXIT_MULTIPLE)[0]
+    equity_value = float(base.equity_value[0])
+    # A share can't be worth less than nothing: every value per share shown is floored at 0.
+    base_value = max(float(base.value_per_share[0]), 0.0)
+    if equity_value < 0:
+        warnings.append(
+            f"At these assumptions the company's projected free cash flows, net of its debt, are worth less than "
+            f"nothing ({_signed_billions(equity_value)}). A share can't be worth less than zero, so $0 is shown. "
+            "What the market is pricing in shows the growth or margin the price needs."
+        )
+    exit_value = max(
+        float(exit_multiple_value_per_share(company, base, wacc.wacc, years, DEFAULT_EV_REVENUE_EXIT_MULTIPLE)[0]),
+        0.0,
     )
     enterprise_value = float(base.enterprise_value[0])
     pv_terminal = float(base.pv_terminal[0])
@@ -443,11 +480,24 @@ def build_valuation(
     mc = simulator.run(request.n_trials, near_term_growth, target_margin, terminal_growth, uncertainty)
 
     # --- Reverse DCF and local sensitivities -------------------------------
+    window = max(years, IMPLIED_WINDOW_YEARS)
     implied_growth = solve_implied_near_term_growth(
-        company, market.price, target_margin, terminal_growth, wacc.wacc, years
+        company, market.price, target_margin, terminal_growth, wacc.wacc, window
     )
     implied_margin = solve_implied_target_margin(
-        company, market.price, near_term_growth, terminal_growth, wacc.wacc, years
+        company, market.price, near_term_growth, terminal_growth, wacc.wacc, window
+    )
+    implied_revenue_growth = (
+        _average_growth(
+            float(run_dcf(company, implied_growth, target_margin, terminal_growth, wacc.wacc, window).revenue[0, -1]),
+            revenue[-1],
+            window,
+        )
+        if implied_growth is not None
+        else None
+    )
+    model_revenue_growth = _average_growth(
+        float(base.revenue[0, -1]) * (1.0 + terminal_growth) ** (window - years), revenue[-1], window
     )
     sens = compute_sensitivities(company, near_term_growth, target_margin, terminal_growth, wacc.wacc, years)
     # d(WACC)/d(ERP) = beta x the equity weight; WACC moves are central-differenced like the sliders.
@@ -535,7 +585,8 @@ def build_valuation(
         base_case_value_per_share=base_value,
         implied_margin_of_safety=(base_value - market.price) / market.price,
         fan_chart=[
-            FanChartPoint(percentile=k, value_per_share=_finite(v, base_value)) for k, v in mc.percentiles.items()
+            FanChartPoint(percentile=k, value_per_share=max(_finite(v, base_value), 0.0))
+            for k, v in mc.percentiles.items()
         ],
         monte_carlo=MonteCarloSummary(
             n_trials=request.n_trials,
@@ -553,6 +604,9 @@ def build_valuation(
             final_year_fcf=float(base.fcf[0, -1]),
             projection_years=years,
             pv_fcf=float(base.pv_fcf[0]),
+            terminal_fcf_margin=float(base.terminal_margin[0]),
+            reinvestment=company.reinvestment,
+            reinvestment_growth=company.reinvestment_growth,
             terminal_value=float(base.terminal_value[0]),
             pv_terminal=pv_terminal,
             terminal_value_share=_finite(pv_terminal / enterprise_value) if enterprise_value else 0.0,
@@ -561,7 +615,7 @@ def build_valuation(
             total_debt=debt,
             minority_interest=minority,
             balance_sheet_as_of=balance.as_of if balance else None,
-            equity_value=float(base.equity_value[0]),
+            equity_value=equity_value,
             diluted_shares=shares.shares,
             shares_source=shares.source,
             shares_as_of=shares.as_of,
@@ -574,7 +628,10 @@ def build_valuation(
             current_market_ev_revenue_multiple=market_ev / revenue[-1],
         ),
         market_expectations=MarketExpectations(
+            window_years=window,
             implied_near_term_growth=implied_growth,
+            implied_revenue_growth=implied_revenue_growth,
+            model_revenue_growth=model_revenue_growth,
             implied_target_margin=implied_margin,
         ),
         historical_financials=HistoricalFinancials(

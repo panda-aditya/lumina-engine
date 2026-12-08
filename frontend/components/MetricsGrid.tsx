@@ -62,8 +62,9 @@ export default function MetricsGrid({
   const marketMultiple = crossCheck.current_market_ev_revenue_multiple;
   const multipleGapAccent =
     Math.abs(marketMultiple - crossCheck.exit_multiple_assumed) >= 2 ? "text-accent-c" : "text-ink";
+  // The discount rate uses the measured beta adjusted toward the market's 1.0 (0.67 × measured + 0.33).
   const betaNote =
-    Math.abs(wacc.beta - wacc.reported_beta) > 1e-9 ? ` (reported ${wacc.reported_beta.toFixed(2)})` : "";
+    Math.abs(wacc.beta - wacc.reported_beta) > 1e-9 ? ` (measured ${wacc.reported_beta.toFixed(2)})` : "";
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

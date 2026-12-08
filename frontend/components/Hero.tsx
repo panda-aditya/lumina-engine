@@ -14,7 +14,7 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { ValuationResponse } from "@/types";
 import { useAnimatedNumber } from "@/hooks/useAnimatedNumber";
-import { formatPrice as formatCurrency } from "@/lib/format";
+import { formatPercent, formatPrice as formatCurrency } from "@/lib/format";
 import { STATIC_MODE } from "@/lib/api";
 import ThemeToggle from "@/components/ThemeToggle";
 
@@ -23,6 +23,26 @@ interface HeroProps {
   headlineValue: number;
   marginOfSafety: number;
   isEstimate: boolean;
+}
+
+/** The reverse DCF in one line: the revenue growth the price needs, against the model's, over the same
+ * 10-year window. */
+function ImpliedGrowth({ confirmed }: { confirmed: ValuationResponse }) {
+  const e = confirmed.market_expectations;
+  const strong = "font-data font-semibold text-ink";
+  return (
+    <p className="mx-auto mt-3 max-w-xl text-sm text-muted sm:text-base">
+      {e.implied_revenue_growth === null ? (
+        <>No revenue growth between −50% and +150% a year reproduces the price at the model&apos;s margins.</>
+      ) : (
+        <>
+          The price implies revenue growth of about{" "}
+          <span className={strong}>{formatPercent(e.implied_revenue_growth)}</span> a year for {e.window_years} years;
+          the model assumes <span className={strong}>{formatPercent(e.model_revenue_growth)}</span>.
+        </>
+      )}
+    </p>
+  );
 }
 
 export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstimate }: HeroProps) {
@@ -125,6 +145,7 @@ export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstim
                 {animatedMargin >= 0 ? "+" : ""}
                 {animatedMargin.toFixed(1)}% vs. current price of {formatCurrency(confirmed.company_current_price)}
               </p>
+              <ImpliedGrowth confirmed={confirmed} />
               {confirmed.price_as_of_date && (
                 <p className="mt-1.5 text-xs text-muted">
                   {STATIC_MODE

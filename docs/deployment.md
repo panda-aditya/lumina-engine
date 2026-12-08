@@ -17,7 +17,7 @@ The workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) doe
 2. builds the frontend as a static site that reads those snapshots (`NEXT_PUBLIC_STATIC_SNAPSHOTS=1`);
 3. publishes it.
 
-If a ticker can't be valued on a build (the day's calls are spent, or a provider is down), the site keeps the valuation it published for that ticker last time, and the run shows a warning listing the kept tickers. The workflow reads the published snapshots from the site itself (`PREVIOUS_SNAPSHOTS_URL`); one that doesn't match the current format is not kept.
+If a ticker's price can't be had on a build (the day's calls are spent, or a provider is down), the site keeps the price, price date and beta it published for that ticker last time, and values it again with today's filings and model, so a model change still reaches every company. The run shows a warning listing those tickers. The workflow reads the published snapshots from the site itself (`PREVIOUS_SNAPSHOTS_URL`); one that doesn't match the current format is not used.
 
 It runs on every push to `main`, each weekday at 22:17 UTC (after the US close, to refresh prices), and on demand from the Actions tab.
 

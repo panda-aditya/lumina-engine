@@ -23,6 +23,7 @@ from valuation_engine import (
     run_dcf,
     solve_implied_near_term_growth,
     solve_implied_target_margin,
+    terminal_release,
     value_per_share,
 )
 
@@ -210,6 +211,78 @@ def test_fcf_unavailable_when_nothing_is_reported() -> None:
     profile = compute_fcf_profile(_history(operating_cash_flow=[], capex=[], operating_income=[]))
     assert profile.basis == "unavailable"
     assert profile.current_margin is None
+
+
+def _reinvesting(**overrides) -> FinancialHistory:
+    """A 20% operating margin (15.8% after tax), of which a 6% FCF margin
+    reaches shareholders: 9.8% of revenue goes back into growth."""
+    revenue = [80.0, 100.0, 120.0, 150.0]
+    fields = dict(
+        fiscal_years=[2021, 2022, 2023, 2024],
+        revenue=revenue,
+        operating_income=[0.20 * r for r in revenue],
+        operating_cash_flow=[0.10 * r for r in revenue],
+        capex=[0.03 * r for r in revenue],
+        stock_based_comp=[0.01 * r for r in revenue],
+    )
+    fields.update(overrides)
+    return _history(**fields)
+
+
+def test_reinvestment_is_operating_profit_the_cash_flow_doesnt_show() -> None:
+    profile = compute_fcf_profile(_reinvesting())
+    assert profile.current_margin == pytest.approx(0.06)
+    assert profile.nopat_margin == pytest.approx(0.20 * 0.79)
+    assert profile.reinvestment == pytest.approx(0.158 - 0.06)
+    assert profile.reinvestment_growth == pytest.approx((150 / 80) ** (1 / 3) - 1)
+    # Without deducting stock pay, neither margin deducts it: the reinvestment is the same.
+    gross = compute_fcf_profile(_reinvesting(), treat_sbc_as_expense=False)
+    assert (gross.current_margin, gross.nopat_margin) == pytest.approx((0.07, 0.168))
+    assert gross.reinvestment == pytest.approx(profile.reinvestment)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"operating_income": [-5.0, -5.0, -5.0, -5.0]},  # not profitable
+        {"revenue": [150.0, 120.0, 100.0, 80.0]},  # shrinking
+        {"capex": [0.0, 0.0, 0.0, 0.0], "operating_cash_flow": [0.25 * r for r in (80.0, 100.0, 120.0, 150.0)]},
+        {"operating_income": [None, 20.0, 24.0, 30.0], "fiscal_years": [2021, 2022, 2023, 2024]},
+    ],
+)
+def test_no_reinvestment_is_measured_without_profit_growth_or_spending(overrides) -> None:
+    profile = compute_fcf_profile(_reinvesting(**overrides))
+    if overrides.get("operating_income", [0])[0] is None:
+        # Operating income is missing only before the window: it is still measured.
+        assert profile.reinvestment > 0
+    else:
+        assert (profile.reinvestment, profile.reinvestment_growth) == (0.0, 0.0)
+
+
+def test_terminal_release_scales_todays_reinvestment_with_growth() -> None:
+    company = CompanyInputs(1_000.0, 0.06, 0.0, 100.0, reinvestment=0.10, reinvestment_growth=0.20)
+    assert terminal_release(company, 0.025)[0] == pytest.approx(0.10 * (1 - 0.025 / 0.20))
+    assert terminal_release(company, np.array([0.0, 0.20, 0.30])) == pytest.approx([0.10, 0.0, 0.0])
+    assert terminal_release(COMPANY, 0.025)[0] == 0.0  # nothing measured, nothing released
+
+
+def test_terminal_cash_flow_is_nopat_less_the_reinvestment_terminal_growth_needs() -> None:
+    """The value-driver formula: with the margin held at today's, the
+    terminal cash flow is NOPAT x (1 - g / RONIC), where RONIC is the return
+    on new capital the company has earned (NOPAT margin x revenue growth per
+    unit of reinvestment)."""
+    profile = compute_fcf_profile(_reinvesting())
+    assert profile.current_margin is not None and profile.nopat_margin is not None
+    company = CompanyInputs(150.0, profile.current_margin, 0.0, 10.0, profile.reinvestment, profile.reinvestment_growth)
+    g, wacc, years = 0.025, 0.09, 5
+    out = run_dcf(company, 0.10, profile.current_margin, g, wacc, years)
+    ronic = profile.nopat_margin * profile.reinvestment_growth / profile.reinvestment
+    assert out.terminal_margin[0] == pytest.approx(profile.nopat_margin * (1 - g / ronic))
+    assert out.terminal_value[0] == pytest.approx(out.revenue[0, -1] * (1 + g) * out.terminal_margin[0] / (wacc - g))
+    # The explicit years are unchanged: only the terminal value releases the spending.
+    plain = run_dcf(CompanyInputs(150.0, profile.current_margin, 0.0, 10.0), 0.10, profile.current_margin, g, wacc, 5)
+    assert out.fcf == pytest.approx(plain.fcf)
+    assert out.terminal_value[0] > plain.terminal_value[0]
 
 
 def test_default_target_margin_holds_current_or_uses_the_base_rate() -> None:

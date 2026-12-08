@@ -29,10 +29,16 @@ Check `demo_mode.market_data_reason` / `demo_mode.financials_reason` in the resp
 - `request_failed` / `fetch_failed` — a network-level failure reaching the provider
 
 **The static site shows only "DEMO"**
-The site's build couldn't value any ticker with live data. Open the latest **Deploy site** run in the Actions tab: the "Build valuation snapshots" step logs why each ticker was skipped (`no live price (rate_limited)`, `no live price (premium_endpoint)`, `no live filings (fetch_failed)`). Check that the secret is a repository secret named exactly `ALPHA_VANTAGE_API_KEY` (Settings → Secrets and variables → Actions), not an environment secret. A key that ran out of its 25 calls works again the next day. A ticker that was published before keeps its last valuation when a build can't value it (the log says `kept the published snapshot`), so a site that once had live data goes stale rather than back to the demo.
+The site's build couldn't value any ticker with live data. Open the latest **Deploy site** run in the Actions tab: the "Build valuation snapshots" step logs why each ticker was skipped (`no live price (rate_limited)`, `no live price (premium_endpoint)`, `no live filings (fetch_failed)`). Check that the secret is a repository secret named exactly `ALPHA_VANTAGE_API_KEY` (Settings → Secrets and variables → Actions), not an environment secret. A key that ran out of its 25 calls works again the next day. A ticker that was published before keeps its last price when a build can't get today's, and is valued again with today's filings and model (the log says `kept the published price, from DATE, and valued it again`), so a site that once had live data shows an older price rather than going back to the demo.
 
 **"No beta could be measured" in Data notes**
 Beta is measured from the last five years of monthly prices against the S&P 500 (SPY), and needs at least three. A company listed more recently, or an Alpha Vantage key whose plan doesn't include the monthly series, gets 1.0 (the market average) for the discount rate.
+
+**The beta in the WACC card isn't the measured one**
+The card shows `β 1.13 (measured 1.20)`: the discount rate uses the measured beta adjusted toward the market's 1.0, 0.67 × measured + 0.33. Betas measured far from 1 tend to move back toward it, partly because some of the distance is measurement noise. A measured 1.0 is unchanged.
+
+**Value per share is $0**
+The projected free cash flows, net of debt, are worth less than nothing at the current assumptions: `pipeline.equity_value` is negative, and a data note gives the amount. This happens to companies whose free cash flow after stock-based pay is negative and expected to stay low (Snowflake in December 2026). A share can't be worth less than zero, so $0 is shown. The **What the Market Is Pricing In** panel shows what the price needs instead; toggling stock-based compensation off, or setting a target margin, shows what the value would be under those views.
 
 **A valuation number looks wildly wrong (e.g. absurdly high or low)**
 Check, in order:

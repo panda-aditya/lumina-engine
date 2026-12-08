@@ -11,7 +11,9 @@
  *   value ≈ confirmed value + Σ sensitivity_i × (slider_i − confirmed_i)
  *
  * It is exact for the target margin (value is linear in it) and a close
- * approximation for small growth and terminal-growth moves. Switching the
+ * approximation for small growth and terminal-growth moves. The shift is
+ * applied to the value before it is floored at zero (equity value ÷ shares,
+ * which can be negative), and the result floored again. Switching the
  * market-signal mode moves the default growth and the equity risk premium;
  * the premium's effect is first-order too, so it is only a rough estimate
  * until the backend answers. Every
@@ -102,13 +104,19 @@ export function computeOptimisticPreview(confirmed: ValuationResponse, inputs: A
     (s.equity_risk_premium ?? 0) * deltas.equity_risk_premium;
 
   return {
-    baseCaseValuePerShare: confirmed.base_case_value_per_share + shift,
+    baseCaseValuePerShare: Math.max(unflooredValuePerShare(confirmed) + shift, 0),
     fanChart: confirmed.fan_chart.map((point) => ({
       ...point,
-      value_per_share: point.value_per_share + shift,
+      value_per_share: Math.max(point.value_per_share + shift, 0),
     })),
     isEstimate: true,
   };
+}
+
+/** Value per share before the floor at zero: equity value ÷ diluted shares. */
+function unflooredValuePerShare(confirmed: ValuationResponse): number {
+  const p = confirmed.pipeline;
+  return p && p.diluted_shares > 0 ? p.equity_value / p.diluted_shares : confirmed.base_case_value_per_share;
 }
 
 export function marginOfSafety(valuePerShare: number, price: number): number {

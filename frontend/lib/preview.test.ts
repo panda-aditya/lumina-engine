@@ -117,6 +117,27 @@ describe("computeOptimisticPreview", () => {
     expect(preview.baseCaseValuePerShare).toBeCloseTo(60, 10);
   });
 
+  it("moves a value floored at zero from where it really is, and floors the result", () => {
+    // Equity of -$500 over 100 shares: -$5 a share, shown as $0.
+    const belowZero = {
+      ...confirmed,
+      base_case_value_per_share: 0,
+      fan_chart: [
+        { percentile: "P10", value_per_share: 0 },
+        { percentile: "P90", value_per_share: 3 },
+      ],
+      pipeline: { equity_value: -500, diluted_shares: 100 },
+    } as unknown as ValuationResponse;
+    const small = computeOptimisticPreview(belowZero, { ...DEFAULTS, target_fcf_margin: 0.16 }); // +$4
+    expect(small.baseCaseValuePerShare).toBe(0);
+    expect(small.fanChart[0].value_per_share).toBeCloseTo(4);
+    expect(small.fanChart[1].value_per_share).toBeCloseTo(7);
+    const large = computeOptimisticPreview(belowZero, { ...DEFAULTS, target_fcf_margin: 0.17 }); // +$8
+    expect(large.baseCaseValuePerShare).toBeCloseTo(3);
+    const lower = computeOptimisticPreview(belowZero, { ...DEFAULTS, target_fcf_margin: 0.13 }); // -$8
+    expect(lower.fanChart.map((p) => p.value_per_share)).toEqual([0, 0]);
+  });
+
   it("waits for the backend when the SBC treatment changes", () => {
     const preview = computeOptimisticPreview(confirmed, {
       ...DEFAULTS,

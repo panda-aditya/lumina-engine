@@ -109,6 +109,13 @@ export interface PipelineBreakdown {
   final_year_fcf: number;
   projection_years: number;
   pv_fcf: number;
+  /** FCF margin in the terminal value: the final year's, plus the growth spending that growth at the
+   * terminal rate no longer needs. */
+  terminal_fcf_margin: number;
+  /** Share of revenue spent on growth today (after-tax operating margin − FCF margin). */
+  reinvestment: number;
+  /** The annual revenue growth that spending funded. */
+  reinvestment_growth: number;
   terminal_value: number;
   pv_terminal: number;
   terminal_value_share: number;
@@ -117,6 +124,7 @@ export interface PipelineBreakdown {
   total_debt: number;
   minority_interest: number;
   balance_sheet_as_of: string | null;
+  /** Can be below zero; value per share is then shown as 0, with a data note. */
   equity_value: number;
   diluted_shares: number;
   shares_source: "sec_diluted" | "sec_cover_page" | "market_data";
@@ -132,7 +140,15 @@ export interface ValuationCrossCheck {
 }
 
 export interface MarketExpectations {
+  /** Forecast length the implied figures are solved on: at least 10 years. */
+  window_years: number;
+  /** Next-year revenue growth, fading to terminal growth over window_years, at which value equals the price. */
   implied_near_term_growth: number | null;
+  /** Average annual revenue growth over window_years on that implied path. */
+  implied_revenue_growth: number | null;
+  /** Average annual revenue growth over window_years in the base case. */
+  model_revenue_growth: number;
+  /** FCF margin by year window_years at which value equals the price. */
   implied_target_margin: number | null;
 }
 

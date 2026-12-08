@@ -129,8 +129,8 @@ class WACCBreakdown(BaseModel):
     cost_of_debt_pre_tax: float
     cost_of_debt_after_tax: float
     risk_free_rate: float
-    beta: float
-    reported_beta: float
+    beta: float = Field(description="The beta in the cost of equity: adjusted toward 1.0, then bounded.")
+    reported_beta: float = Field(description="The measured (or provider-reported) beta, before adjusting.")
     equity_risk_premium: float
     debt_weight: float
     equity_weight: float
@@ -177,6 +177,17 @@ class PipelineBreakdown(BaseModel):
     final_year_fcf: float
     projection_years: int
     pv_fcf: float
+    terminal_fcf_margin: float = Field(
+        0.0,
+        description=(
+            "FCF margin in the terminal value: the final year's plus the growth reinvestment that growth at the "
+            "terminal rate no longer needs."
+        ),
+    )
+    reinvestment: float = Field(
+        0.0, description="Share of revenue spent on growth today (after-tax operating margin - FCF margin)."
+    )
+    reinvestment_growth: float = Field(0.0, description="The annual revenue growth that spending funded.")
     terminal_value: float
     pv_terminal: float
     terminal_value_share: float = Field(description="PV of terminal value / enterprise value.")
@@ -205,17 +216,35 @@ class MarketExpectations(BaseModel):
     """Reverse DCF: what today's price implies, each solved holding every
     other assumption at its applied value."""
 
+    window_years: int = Field(
+        10,
+        description=(
+            "Forecast length the implied figures are solved on: at least 10 years, so a price that assumes long "
+            "growth isn't read as growth that must all happen in five."
+        ),
+    )
     implied_near_term_growth: float | None = Field(
         None,
         description=(
-            "Year-1 revenue growth (fading to terminal growth, like the base case) at which value per share "
-            "equals the current price. Directly comparable with the company's recent growth. None when no rate "
-            "in [-50%, +150%] reproduces the price."
+            "Year-1 revenue growth (fading to terminal growth over `window_years`) at which value per share "
+            "equals the current price. None when no rate in [-50%, +150%] reproduces the price."
+        ),
+    )
+    implied_revenue_growth: float | None = Field(
+        None, description="Average annual revenue growth over `window_years` on that implied path."
+    )
+    model_revenue_growth: float = Field(
+        0.0,
+        description=(
+            "Average annual revenue growth over `window_years` in the base case (the forecast, then terminal growth)."
         ),
     )
     implied_target_margin: float | None = Field(
         None,
-        description="Target FCF margin at which value per share equals the price. None outside [-100%, +100%].",
+        description=(
+            "Target FCF margin at which value per share equals the price, over `window_years` at the applied "
+            "near-term growth. None outside [-100%, +100%]."
+        ),
     )
 
 

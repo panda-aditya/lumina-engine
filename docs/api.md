@@ -98,7 +98,7 @@ Server-side keys, when configured, are used first. CORS allows the header for `F
 
 ### Response body
 
-Example: Datadog from its recorded SEC filings (public float from its FY2025 10-K), with a synthetic $140 price and 1.10 beta, and the regime readings of 3–4 December 2026, from a store that doesn't yet hold Damodaran's implied premium, so the fixed 5.5% applies (abridged where marked). In `apply` mode with the premium published on 1 December 2026 (3.97%, nowcast 3.94% on 3 December), WACC would be 8.46% and the value $26.77.
+Example: Datadog from its recorded SEC filings (public float from its FY2025 10-K), with a synthetic $140 price and a measured beta of 1.10, and the regime readings of 3–4 December 2026, from a store that doesn't yet hold Damodaran's implied premium, so the fixed 5.5% applies (abridged where marked). In `apply` mode with the premium published on 1 December 2026 (3.97%, nowcast 3.94% on 3 December), WACC would be 8.33% and the value $27.12.
 
 ```json
 {
@@ -122,9 +122,9 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
     "target_fcf_margin_source": "current", "projection_years": 10
   },
   "wacc": {
-    "wacc": 0.1014, "cost_of_equity": 0.1025,
+    "wacc": 0.09966, "cost_of_equity": 0.1007,
     "cost_of_debt_pre_tax": 0.057, "cost_of_debt_after_tax": 0.04503,
-    "risk_free_rate": 0.042, "beta": 1.1, "reported_beta": 1.1,
+    "risk_free_rate": 0.042, "beta": 1.067, "reported_beta": 1.1,
     "equity_risk_premium": 0.055, "debt_weight": 0.01844, "equity_weight": 0.9816
   },
   "metrics": {
@@ -132,14 +132,14 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
     "growth_anchor": 0.3041, "growth_volatility": 0.2,
     "current_fcf_margin": 0.05875, "fcf_basis": "cfo_capex_sbc", "rule_of_40": 33.55
   },
-  "base_case_value_per_share": 23.25,
-  "implied_margin_of_safety": -0.834,
+  "base_case_value_per_share": 23.55,
+  "implied_margin_of_safety": -0.8318,
   "fan_chart": [
-    { "percentile": "P10", "value_per_share": 11.84 },
-    { "percentile": "P25", "value_per_share": 14.53 },
-    { "percentile": "P50", "value_per_share": 20.81 },
-    { "percentile": "P75", "value_per_share": 33.11 },
-    { "percentile": "P90", "value_per_share": 54.07 }
+    { "percentile": "P10", "value_per_share": 11.82 },
+    { "percentile": "P25", "value_per_share": 14.57 },
+    { "percentile": "P50", "value_per_share": 21.0 },
+    { "percentile": "P75", "value_per_share": 33.7 },
+    { "percentile": "P90", "value_per_share": 55.39 }
   ],
   "monte_carlo": {
     "n_trials": 5000, "n_valid": 5000,
@@ -149,19 +149,24 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
     "base_revenue": 3427158000, "base_fiscal_year": 2025,
     "final_year_revenue": 7725136591, "starting_fcf_margin": 0.05875,
     "final_year_fcf": 453826667, "projection_years": 10,
-    "pv_fcf": 2156625646, "terminal_value": 6085459612, "pv_terminal": 2315714794,
-    "terminal_value_share": 0.518, "enterprise_value": 4472340440,
+    "pv_fcf": 2173581295,
+    "terminal_fcf_margin": 0.05875, "reinvestment": 0.0, "reinvestment_growth": 0.0,
+    "terminal_value": 6230672688, "pv_terminal": 2409665720,
+    "terminal_value_share": 0.5258, "enterprise_value": 4583247015,
     "cash_and_investments": 5233587000, "total_debt": 986595000, "minority_interest": 0.0,
-    "balance_sheet_as_of": "2026-09-30", "equity_value": 8719332440,
+    "balance_sheet_as_of": "2026-09-30", "equity_value": 8830239015,
     "diluted_shares": 375014000, "shares_source": "sec_diluted", "shares_as_of": "2026-09-30"
   },
   "cross_check": {
-    "gordon_growth_value_per_share": 23.25,
-    "exit_multiple_value_per_share": 64.11, "exit_multiple_assumed": 6.0,
+    "gordon_growth_value_per_share": 23.55,
+    "exit_multiple_value_per_share": 64.92, "exit_multiple_assumed": 6.0,
     "current_market_enterprise_value": 48254968000,
     "current_market_ev_revenue_multiple": 14.08
   },
-  "market_expectations": { "implied_near_term_growth": 0.8398, "implied_target_margin": 0.8009 },
+  "market_expectations": {
+    "window_years": 10, "implied_near_term_growth": 0.83,
+    "implied_revenue_growth": 0.4039, "model_revenue_growth": 0.08467, "implied_target_margin": 0.7771
+  },
   "historical_financials": {
     "fiscal_years": [2024, 2025], "period_ends": ["2024-12-31", "2025-12-31"],
     "revenue": [2684275000, 3427158000], "operating_income": [54284000, -44373000],
@@ -174,12 +179,12 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
     { "year_label": "2035E", "revenue": 7725136591, "free_cash_flow": 453826667, "is_projected": true }
   ],
   "sensitivity_grid": [
-    { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 25.57 },
+    { "wacc": 0.07966, "terminal_growth": 0.015, "value_per_share": 25.98 },
     "… up to 25 cells"
   ],
   "sensitivities": {
-    "near_term_growth": 46.4, "target_fcf_margin": 157.3, "terminal_growth": 125.2,
-    "equity_risk_premium": -175.2
+    "near_term_growth": 47.7, "target_fcf_margin": 162.1, "terminal_growth": 132.1,
+    "equity_risk_premium": -178.3
   },
   "market_signals": {
     "mode": "apply", "applied": true, "float_ignored": false,
@@ -205,11 +210,13 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
 ### Field notes
 
 - **`assumptions` vs. `company_defaults`.** `assumptions` holds what this response was computed with. `company_defaults` holds what each assumption defaults to for this company. Sources: `user`; `base_rate` (near-term growth always; the target margin when the company isn't FCF-positive; see [base-rates.md](base-rates.md)); `current` (today's FCF margin); `adaptive` (projection years); `default`.
+- **`base_case_value_per_share`** is never below zero. When the projected cash flows, net of debt, are worth less than nothing, `pipeline.equity_value` is negative, the value per share (and every fan-chart percentile and grid cell below zero) is 0, and `data_warnings` says why.
 - **`implied_margin_of_safety`** = (`base_case_value_per_share` − price) / price. It is measured from the headline value, not from the Monte Carlo median.
+- **`wacc.beta`** is the beta in the cost of equity: Blume's adjusted beta, 0.67 × the measured beta + 0.33, then bounded to [0.3, 3.0]. `reported_beta` is the measured one (the slope of five years of monthly returns on the S&P 500's).
 - **`fan_chart`** percentiles are `"P10"` … `"P90"` (upper-case). `monte_carlo` reports the spread of each randomized input.
-- **`pipeline`** is the whole calculation: revenue → FCF → PV of the forecast + PV of the terminal value = enterprise value → + cash and marketable securities − debt − minority interest = equity value → ÷ diluted shares. `shares_source` is `sec_diluted` (latest 10-K/10-Q diluted weighted average), `sec_cover_page` (after a likely split) or `market_data` (when the market's count differs from the filing by more than a split-sized factor).
+- **`pipeline`** is the whole calculation: revenue → FCF → PV of the forecast + PV of the terminal value = enterprise value → + cash and marketable securities − debt − minority interest = equity value → ÷ diluted shares. The terminal value's FCF margin, `terminal_fcf_margin`, is the final year's plus the growth spending that growth at the terminal rate no longer needs: `reinvestment` (after-tax operating margin − FCF margin, both over the last three years) × (1 − terminal growth ÷ `reinvestment_growth`, the revenue growth that spending funded). Both are 0 for a company without operating profit or revenue growth. `shares_source` is `sec_diluted` (latest 10-K/10-Q diluted weighted average), `sec_cover_page` (after a likely split) or `market_data` (when the market's count differs from the filing by more than a split-sized factor).
 - **`cross_check.current_market_enterprise_value`** = market cap + debt + minority interest − cash and investments.
-- **`market_expectations`** is the reverse DCF. `implied_near_term_growth` is the year-1 growth (fading like the base case) at which value equals the price, holding the margin at its applied value. `implied_target_margin` is the margin at which value equals the price, holding growth. Each is `null` when no value in range reproduces the price.
+- **`market_expectations`** is the reverse DCF, solved over `window_years`: the forecast length, or 10 years if that is longer, so that a price assuming long growth isn't read as growth that must all happen in five. `implied_near_term_growth` is the year-1 growth (fading to terminal growth over the window) at which value equals the price, holding the margin at its applied value; `implied_revenue_growth` is the average a year over the window on that path, and `model_revenue_growth` the base case's average over the same window. `implied_target_margin` is the margin by the end of the window at which value equals the price, holding growth. Each implied figure is `null` when no value in range reproduces the price.
 - **`historical_financials.free_cash_flow`**: operating cash flow − capex − SBC (or without SBC, per the request); after-tax operating income when cash flows aren't reported; `null` when neither is. `metrics.fcf_basis` names the method used for the latest year.
 - **`sensitivity_grid`**: WACC ± 2 points × terminal growth ± 1 point. Cells where WACC is less than 1 point above terminal growth are omitted.
 - **`sensitivities`**: d(value per share)/d(assumption), per 1.0 of the assumption (divide by 100 for one percentage point). The dashboard uses them for its instant slider preview. `equity_risk_premium` is the local slope with respect to the premium; the static site uses it to preview switching `sentiment_mode`. Value is convex in the premium, so it is accurate for small changes only.

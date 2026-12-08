@@ -100,14 +100,22 @@ def test_apple_golden_valuation(client: TestClient) -> None:
     assert body["assumptions"]["near_term_growth"] == pytest.approx(0.0632, abs=1e-4)
     assert body["assumptions"]["projection_years"] == 5
     assert body["wacc"]["debt_weight"] == pytest.approx(80.111e9 / (80.111e9 + 230.0 * 14_720_306_000))
-    assert body["base_case_value_per_share"] == pytest.approx(111.30, abs=0.01)
+    # The terminal value adds back the 1.7% of revenue Apple spends on growth beyond what growth at
+    # 2.5% needs (its after-tax operating margin is 25.5%, its FCF margin 23.7%).
+    assert body["pipeline"]["terminal_fcf_margin"] == pytest.approx(0.2490, abs=1e-4)
+    assert body["base_case_value_per_share"] == pytest.approx(119.85, abs=0.01)
 
     # In "inform" mode the market multiple is reported but changes nothing.
     inform = client.post("/api/valuation/AAPL", json={"sentiment_mode": "inform"}).json()
     assert inform["market_signals"]["applied"] is False
     assert inform["assumptions"]["near_term_growth"] == pytest.approx(0.0438, abs=1e-4)
-    assert inform["base_case_value_per_share"] == pytest.approx(106.77, abs=0.01)
-    assert body["market_expectations"]["implied_near_term_growth"] == pytest.approx(0.4403, abs=1e-4)
+    assert inform["base_case_value_per_share"] == pytest.approx(114.94, abs=0.01)
+    # At $230 the price implies revenue growth averaging 11.9% a year for ten years; the model assumes 3.4%.
+    expectations = body["market_expectations"]
+    assert expectations["window_years"] == 10
+    assert expectations["implied_near_term_growth"] == pytest.approx(0.2167, abs=1e-4)
+    assert expectations["implied_revenue_growth"] == pytest.approx(0.1192, abs=1e-4)
+    assert expectations["model_revenue_growth"] == pytest.approx(0.0345, abs=1e-4)
 
 
 def test_c4_target_margin_below_current_lowers_the_value(client: TestClient) -> None:
@@ -121,9 +129,29 @@ def test_c4_target_margin_below_current_lowers_the_value(client: TestClient) -> 
 def test_c6_implied_growth_reproduces_the_price(client: TestClient) -> None:
     body = client.post("/api/valuation/DDOG", json={}).json()
     implied = body["market_expectations"]["implied_near_term_growth"]
+    window = body["market_expectations"]["window_years"]
     assert implied is not None
-    at_implied = client.post("/api/valuation/DDOG", json={"near_term_growth": implied}).json()
+    at_implied = client.post(
+        "/api/valuation/DDOG", json={"near_term_growth": implied, "projection_years": window}
+    ).json()
     assert at_implied["base_case_value_per_share"] == pytest.approx(MARKET["DDOG"][0], rel=1e-4)
+
+
+def test_the_discount_rate_uses_the_adjusted_beta(client: TestClient) -> None:
+    """Blume's adjustment: 0.67 x the measured 1.2 + 0.33 = 1.134."""
+    wacc = client.post("/api/valuation/AAPL", json={}).json()["wacc"]
+    assert (wacc["reported_beta"], wacc["beta"]) == pytest.approx((1.2, 1.134))
+    assert wacc["cost_of_equity"] == pytest.approx(wacc["risk_free_rate"] + 1.134 * wacc["equity_risk_premium"])
+
+
+def test_a_value_below_zero_is_shown_as_zero_with_a_note(client: TestClient) -> None:
+    body = client.post("/api/valuation/DDOG", json={"target_fcf_margin": -0.40}).json()
+    assert body["pipeline"]["equity_value"] < 0
+    assert body["base_case_value_per_share"] == 0.0
+    assert body["implied_margin_of_safety"] == pytest.approx(-1.0)
+    assert all(p["value_per_share"] >= 0 for p in body["fan_chart"])
+    assert all(p["value_per_share"] >= 0 for p in body["sensitivity_grid"])
+    assert any("can't be worth less than zero" in w for w in body["data_warnings"])
 
 
 def test_sensitivities_predict_a_small_slider_move(client: TestClient) -> None:
@@ -172,11 +200,11 @@ def test_ticker_format_is_validated(client: TestClient, ticker: str) -> None:
 
 def test_terminal_growth_too_close_to_wacc_is_422(client: TestClient, monkeypatch) -> None:
     assert client.post("/api/valuation/WMT", json={"terminal_growth": 0.05}).status_code == 200  # WACC ~7.3%
-    # With a 0.3 beta, WACC is ~5.8%: less than one point above 5% terminal growth.
+    # A measured beta of -0.1 adjusts to 0.26, bounded at 0.3: WACC is ~5.8%, less than one point above 5%.
     monkeypatch.setattr(
         deps,
         "load_external_data",
-        lambda t, c, **_: ExternalData(load_history(c), market_snapshot(100.0, 7.97e9, 0.3), 0.042, False),
+        lambda t, c, **_: ExternalData(load_history(c), market_snapshot(100.0, 7.97e9, -0.1), 0.042, False),
     )
     response = client.post("/api/valuation/WMT", json={"terminal_growth": 0.05})
     assert response.status_code == 422

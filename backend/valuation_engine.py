@@ -14,7 +14,12 @@ Pipeline, per scenario:
 2. FCF margin moves linearly from the company's current FCF margin to
    `target_margin` over the explicit window.
 3. FCF is discounted at WACC using the mid-year convention; a Gordon-growth
-   terminal value is added at the end of the window.
+   terminal value is added at the end of the window. Its cash flow is the
+   final year's, plus the reinvestment that growth at the terminal rate no
+   longer needs (the value-driver formula, `terminal_release`): today's
+   free cash flow is net of spending that funds today's growth, and holding
+   that spending forever while growth slows to the terminal rate would count
+   it twice.
 4. Enterprise value is bridged to equity value (+ cash and marketable
    securities, - debt, - minority interest) and divided by diluted shares.
 
@@ -125,6 +130,18 @@ class FCFProfile:
     cash flow - capex - stock-based compensation), "cfo_capex" (SBC not
     deducted), "nopat_proxy" (operating income after tax, when cash flows
     aren't reported) or "unavailable"."""
+    nopat_margin: float | None = None
+    """After-tax operating income over revenue, revenue-weighted over the
+    same years as `current_margin` (operating income is after stock-based
+    compensation, as FCF is by default; with SBC not deducted it is added
+    back). None without operating income for those years."""
+    reinvestment: float = 0.0
+    """`nopat_margin - current_margin` when positive and the company is
+    growing: the share of revenue it spends on growth (capex beyond
+    depreciation, working capital, acquisitions). 0 otherwise."""
+    reinvestment_growth: float = 0.0
+    """The annual revenue growth over the same years, which that spending
+    funded; 0 when `reinvestment` is 0."""
 
 
 def compute_fcf_profile(
@@ -160,11 +177,56 @@ def compute_fcf_profile(
             bases.append("unavailable")
 
     margins = [f / r if f is not None and r else None for f, r in zip(fcf, history.revenue, strict=True)]
-    recent = [(f, r) for f, r in zip(fcf, history.revenue, strict=True) if f is not None and r][-lookback_years:]
-    current = sum(f for f, _ in recent) / sum(r for _, r in recent) if recent else None
+    window = [i for i, (f, r) in enumerate(zip(fcf, history.revenue, strict=True)) if f is not None and r][
+        -lookback_years:
+    ]
+    current = sum(fcf[i] or 0.0 for i in window) / sum(history.revenue[i] for i in window) if window else None
     if current is not None:
         current = float(np.clip(current, -0.60, 0.70))
-    return FCFProfile(fcf=fcf, margins=margins, current_margin=current, basis=bases[-1] if bases else "unavailable")
+    nopat, reinvestment, growth = _reinvestment(history, window, current, treat_sbc_as_expense, tax_rate)
+    return FCFProfile(
+        fcf=fcf,
+        margins=margins,
+        current_margin=current,
+        basis=bases[-1] if bases else "unavailable",
+        nopat_margin=nopat,
+        reinvestment=reinvestment,
+        reinvestment_growth=growth,
+    )
+
+
+def _reinvestment(
+    history: FinancialHistory,
+    window: Sequence[int],
+    current_margin: float | None,
+    treat_sbc_as_expense: bool,
+    tax_rate: float,
+) -> tuple[float | None, float, float]:
+    """(NOPAT margin, reinvestment, the growth it funded) over the years in
+    `window` (see `FCFProfile`). No reinvestment is measured for a company
+    that isn't profitable, isn't growing, or whose free cash flow already
+    exceeds its after-tax operating income."""
+    income = history.operating_income
+    if current_margin is None or not window or any(i >= len(income) or income[i] is None for i in window):
+        return None, 0.0, 0.0
+    revenue = sum(history.revenue[i] for i in window)
+    nopat = 0.0
+    for i in window:
+        ebit = income[i] or 0.0
+        nopat += ebit * (1 - tax_rate) if ebit > 0 else ebit  # no tax on a loss
+        sbc = history.stock_based_comp[i] if i < len(history.stock_based_comp) else None
+        if not treat_sbc_as_expense and sbc:
+            nopat += sbc  # FCF doesn't deduct it either
+    nopat_margin = float(np.clip(nopat / revenue, -0.60, 0.70))
+    first, last = window[0], window[-1]
+    years = history.fiscal_years
+    if first == 0 or history.revenue[first - 1] <= 0 or years[last] <= years[first - 1]:
+        return nopat_margin, 0.0, 0.0
+    growth = (history.revenue[last] / history.revenue[first - 1]) ** (1 / (years[last] - years[first - 1])) - 1
+    reinvestment = nopat_margin - current_margin
+    if nopat_margin <= 0 or reinvestment <= 0 or growth <= 0:
+        return nopat_margin, 0.0, 0.0
+    return nopat_margin, float(reinvestment), float(growth)
 
 
 def default_target_margin(current_margin: float | None, base_rate_margin: float) -> tuple[float, str]:
@@ -212,6 +274,26 @@ class CompanyInputs:
     """Cash and marketable securities - debt - minority interest."""
     shares: float
     """Diluted shares outstanding."""
+    reinvestment: float = 0.0
+    """`FCFProfile.reinvestment`: today's spending on growth, as a share of revenue."""
+    reinvestment_growth: float = 0.0
+    """`FCFProfile.reinvestment_growth`: the growth that spending funded."""
+
+
+def terminal_release(company: CompanyInputs, terminal_growth: ArrayLike) -> np.ndarray:
+    """Margin points added to the final year's FCF margin in the terminal
+    value (the value-driver formula, in its sales-to-capital form).
+
+    Today's FCF is net of `reinvestment`, which funded growth of
+    `reinvestment_growth`. Keeping the company's revenue gained per dollar
+    reinvested, growth at the terminal rate needs only
+    `reinvestment x terminal / reinvestment_growth`; the rest is free cash
+    flow. Equivalently, the terminal cash flow is NOPAT x (1 - g / RONIC)
+    with the return on new capital the company has been earning."""
+    g = np.atleast_1d(np.asarray(terminal_growth, dtype=float))
+    if company.reinvestment <= 0 or company.reinvestment_growth <= 0:
+        return np.zeros_like(g)
+    return company.reinvestment * np.clip(1.0 - g / company.reinvestment_growth, 0.0, 1.0)
 
 
 @dataclass
@@ -224,6 +306,7 @@ class DCFOutputs:
     fcf: np.ndarray  # (T, N)
     discount_factors: np.ndarray  # (T, N), mid-year
     pv_fcf: np.ndarray  # (T,)
+    terminal_margin: np.ndarray  # (T,): the final year's margin plus `terminal_release`
     terminal_value: np.ndarray  # (T,)
     pv_terminal: np.ndarray  # (T,)
     enterprise_value: np.ndarray  # (T,)
@@ -262,8 +345,9 @@ def run_dcf(
     discount_factors = (1.0 + w)[:, None] ** -(t - 0.5)[None, :]
     pv_fcf = (fcf * discount_factors).sum(axis=1)
 
+    terminal_margin = margins[:, -1] + terminal_release(company, g_term)
     with np.errstate(divide="ignore", invalid="ignore"):
-        terminal_value = np.where(w > g_term, fcf[:, -1] * (1.0 + g_term) / (w - g_term), np.nan)
+        terminal_value = np.where(w > g_term, revenue[:, -1] * terminal_margin * (1.0 + g_term) / (w - g_term), np.nan)
     pv_terminal = terminal_value * (1.0 + w) ** -years
 
     enterprise_value = pv_fcf + pv_terminal
@@ -277,6 +361,7 @@ def run_dcf(
         fcf=fcf,
         discount_factors=discount_factors,
         pv_fcf=pv_fcf,
+        terminal_margin=terminal_margin,
         terminal_value=terminal_value,
         pv_terminal=pv_terminal,
         enterprise_value=enterprise_value,

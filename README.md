@@ -13,9 +13,9 @@ Lumina Engine values a company from its own filings. It reads the company's annu
 
 One number is never the whole answer, so the engine also:
 - runs 5,000 Monte Carlo scenarios over growth, margin, beta and terminal growth, with growth and margin spreads calibrated on how far similar companies' outcomes actually spread, to give a P10–P90 range;
-- solves backward from the share price for the **near-term growth** and the **FCF margin** the market is pricing in, and shows each next to the company's actual figure, so a disagreement with the market becomes something you can reason about.
+- solves backward from the share price for the **revenue growth** (a year, for 10 years) and the **FCF margin** the market is pricing in, and shows each next to the model's assumption and the company's record, so a disagreement with the market becomes something you can reason about. The headline says it in one line, for Apple in December 2026: "The price implies revenue growth of about 15.1% a year for 10 years; the model assumes 3.4%".
 
-A [point-in-time backtest](docs/base-rates.md) measures the forecasts against what actually happened. Market sentiment enters the same way: a signal changes the valuation only if it improves that measurement out of sample. The market's own valuation of the company did, so it sets the default growth; insider trades and the market regime (credit spreads, VIX, yield curve) didn't, so the regime is shown for context only. [Results](docs/sentiment.md).
+A [point-in-time backtest](docs/base-rates.md) measures the forecasts against what actually happened, and a [calibration check](docs/calibration.md) against what the market paid: across 1,500 company-years, total model value came to 1.02 times total market value. Market sentiment enters the same way: a signal changes the valuation only if it improves that measurement out of sample. The market's own valuation of the company did, so it sets the default growth; insider trades and the market regime (credit spreads, VIX, yield curve) didn't, so the regime is shown for context only. [Results](docs/sentiment.md).
 
 **Live demo:** <https://panda-aditya.github.io/lumina-engine/>: ten companies, revalued each weekday from that day's closing prices ([how it's deployed](docs/deployment.md)). To value any other US company, run it locally ([Installation](#installation)).
 
@@ -24,18 +24,20 @@ A [point-in-time backtest](docs/base-rates.md) measures the forecasts against wh
 - **Ticker in, valuation out.** Ticker → CIK resolution via SEC's own mapping file.
 - **Filings parsed correctly.** XBRL facts are keyed by the period they describe, restatements win, tag fallbacks are chosen per year, and a missing value stays missing instead of becoming zero. Golden-file tests check the parser against the 10-K figures of Apple, Microsoft, Datadog, Walmart and NVIDIA.
 - **Real free cash flow.** Operating cash flow − capex − stock-based compensation (SBC can be toggled), with the current margin revenue-weighted over three years.
+- **Long-run cash flow tied to growth.** Today's free cash flow is net of what the company spends to grow. Growing at 2.5% forever needs less of that spending than growing at today's pace, so the terminal value adds back the part it no longer needs (the value-driver formula, with the return on new capital from the company's own record). Without this, the model valued the heaviest reinvestors at a median of zero against the market. [Calibration](docs/calibration.md).
 - **Full equity bridge.** Enterprise value + cash and marketable securities − debt − minority interest, ÷ diluted shares from the latest 10-K/10-Q, with a cross-check for stock splits.
 - **Base-rate defaults.** Default growth, the margin for companies that aren't FCF-positive, and both Monte Carlo spreads come from what similar companies went on to do (`base_rates.py`, fitted by `python -m jobs.base_rates`). Out-of-sample, default growth beats zero growth at every horizon, and the P10–P90 band holds 74–77% of 1- to 4-year outcomes. [Results](docs/base-rates.md).
 - **Market signals.** The market's valuation (public float ÷ revenue, from the 10-K cover page) moves default growth, because companies the market values richly did grow faster. It lowered growth error at every horizon, in the main backtest and in a fresh 150-company holdout. The discount rate uses the market's own equity risk premium: Damodaran's monthly implied premium, nowcast to today from credit spreads, the 10-year yield and the VIX (within 0.16 points of the next published value on average, against 0.67 for a fixed 5.5%). A **Market Signals** panel shows both effects, toggles them off ("inform only"), and shows the credit spread, VIX and yield curve against their history since 2009, for context. Short interest, disagreement measures and a 12-month return model were tested too, and aren't used: none cleared both the rolling-origin test and the backtest. [Results](docs/sentiment.md).
-- **Company-specific discount rate.** Live 10-year Treasury yield, the company's beta and its actual market-value debt weight.
-- **Reverse DCF.** Market-implied near-term growth and target FCF margin, compared like for like with the company's own numbers.
+- **Company-specific discount rate.** Live 10-year Treasury yield, the company's beta (measured from five years of monthly returns, adjusted toward 1 as Blume's beta is: 0.67 × measured + 0.33) and its actual market-value debt weight.
+- **Reverse DCF.** The revenue growth and the FCF margin the price implies over 10 years, compared like for like with the model's own and the company's record.
+- **Never below zero.** When the projected cash flows, net of debt, are worth less than nothing, the value per share is $0 and a data note says why.
 - **One vectorized DCF.** The base case, 5,000 Monte Carlo scenarios, the sensitivity grid and the reverse-DCF solvers all run through the same function.
 - **Point-in-time data store.** Ingestion jobs (cron or a built-in daily scheduler) load SEC filings, quotes and Treasury yields into SQLite, each stamped with the date it became public, so a backtest can see exactly what was known on any past date. Requests read the store and make no vendor calls: about 5 ms each.
 - **Measured against outcomes.** A backtest replays the model's forecasts for 300 companies from 2018 on, using only what had been filed by each forecast's date. The sample includes companies since acquired or delisted. Each forecast is scored against what happened next and against naive baselines. Results: [baseline](docs/evaluation-baseline.md), [base rates](docs/base-rates.md).
 - **Honest about its data.** A failed refresh keeps serving the stored data and says so. Demo data is used only when nothing was ever stored, is clearly flagged, and is never mixed with live data. A **Data notes** card lists anything unusual found in the filings.
 - **Interactive dashboard.** Sliders start at the company's defaults; moves show an instant estimate from the backend's sensitivities, confirmed ~300 ms later.
 - **Free to run and to host.** Every data source has a free tier, and SEC and FRED need no key. A GitHub Actions workflow publishes a static version to GitHub Pages. On a shared backend without a market-data key, visitors can use their own free key, kept in their browser tab and never stored by the server.
-- **Tested.** 278 backend tests and 13 frontend unit tests, enforced in CI with type checking, linting, dependency audits and a browser smoke test of the static site. The backend tests include:
+- **Tested.** 291 backend tests and 14 frontend unit tests, enforced in CI with type checking, linting, dependency audits and a browser smoke test of the static site. The backend tests include:
   - golden files and a reference-loop DCF;
   - a regression test for every audit finding;
   - point-in-time store round trips;
@@ -94,7 +96,7 @@ lumina-engine/
 │   ├── jobs/                   # Ingestion jobs + CLI (python -m jobs.ingest), daily scheduler,
 │   │                           #   base-rate fitting (python -m jobs.base_rates),
 │   │                           #   free sentiment data (python -m jobs.sentiment_data)
-│   ├── evaluation/             # Evaluation universe, point-in-time backtest, signal and return tests, results
+│   ├── evaluation/             # Evaluation universe, point-in-time backtest, signal, return and calibration tests, results
 │   ├── universe.txt            # Tickers the ingestion job keeps fresh
 │   ├── base_rates.py           # Base-rate tables: default growth, margin and spreads
 │   ├── base_rates.json         # The fitted tables, one per as-of year
@@ -228,6 +230,7 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - parser golden values against 10-K figures;
 - the DCF against a plain reference loop;
 - the equity bridge, solvers, sensitivities and Monte Carlo calibration;
+- the terminal value's release of growth spending (against the value-driver formula), the adjusted beta, the floor at zero, and the market calibration check's helpers;
 - providers (retries, quotas, typed failures), the store (exact round trips, as-of reads), ingestion jobs and the request path's data policy;
 - the evaluation universe rule and the backtest, including a check that rewriting every filing made after a date changes no forecast made before it;
 - base-rate fitting (the parser's tag rules on SEC frames, no table seeing later outcomes) and the committed tables;
@@ -243,7 +246,8 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - **Stock-based compensation is a cost by default.** The model divides by today's share count, so leaving SBC out would count the dilution nowhere. It's a toggle, because analysts disagree.
 - **Defaults come from base rates, not extrapolation.** Recent growth mean-reverts strongly, so default growth is the median next-year growth of companies of the same size, recent growth and market valuation, fading to terminal growth. The default margin is today's margin. A company that isn't FCF-positive gets the median margin similar companies had five years later. The model doesn't assume a company will become more profitable than its peers did; the reverse DCF shows how much the price assumes instead.
 - **Real filings are never mixed with demo data.** If only one of financials and market data is live, both switch to the demo company.
-- **Reverse DCF compares like with like.** It solves for near-term growth and target margin, the same quantities as the sliders and the company's history, rather than a perpetual growth rate that would look low for every growth company.
+- **Reverse DCF compares like with like.** It solves for near-term growth and target margin, the same quantities as the sliders and the company's history, rather than a perpetual growth rate that would look low for every growth company. It solves over at least 10 years, so a price that assumes long growth isn't read as growth that must all happen in five, and reports the growth as an average a year next to the model's over the same years.
+- **Growth spending is released in the terminal value.** Holding today's FCF margin forever charges a fast grower's investment to a future in which it grows at 2.5%. The terminal margin adds back reinvestment × (1 − terminal growth ÷ the growth it funded). The [calibration check](docs/calibration.md) showed the bias this removes and that the model is about level with the market on average, so terminal growth stays at 2.5%.
 - **One DCF implementation.** A single vectorized function serves the base case, Monte Carlo, the grid and the solvers, so they can't drift apart, and a request is fast enough for live sliders.
 - **Sentiment has to earn its place.** Each market signal was tested on every US filer, 2017–2024, against the base rates without it, then in the app's backtest and a fresh holdout. Only the market multiple passed, so it is the only one that changes a number; the regime readings are labelled context. The public float comes from the 10-K, so it is point-in-time and needs no price history; one filed with a scaling mistake is set aside.
 - **Vendors are called by jobs, not requests.** Requests read a store that ingestion keeps fresh. That keeps requests fast and within the free Alpha Vantage quota, and stops one failed call from affecting other users. Every stored record is stamped with the date it became public, so the evaluation harness (roadmap Phase 2) can backtest without look-ahead.
@@ -253,7 +257,7 @@ The backend tests need no network or keys: SEC data comes from recorded `company
 - Built for operating companies; not designed for banks, insurers or REITs.
 - No explicit buyback or dilution forecast: today's diluted share count is held flat.
 - Operating leases aren't in the equity bridge yet (finance leases are, where tagged with debt), and the exit-multiple cross-check uses a generic 6× EV/Revenue.
-- Alpha Vantage's free tier gives the latest daily close, not intraday prices, and allows 25 calls a day: one per ticker, plus one a day for the S&P 500 series that beta is measured against (about 20 tickers); larger universes refresh oldest-first over several days. Beta is the slope of the company's monthly returns on the S&P 500's (SPY) over the last five years. A company with under three years of monthly prices, or a key whose plan lacks the monthly series, gets 1.0 (noted in the app).
+- Alpha Vantage's free tier gives the latest daily close, not intraday prices, and allows 25 calls a day: one per ticker, plus one a day for the S&P 500 series that beta is measured against (about 20 tickers); larger universes refresh oldest-first over several days. Beta is the slope of the company's monthly returns on the S&P 500's (SPY) over the last five years, adjusted toward 1 for the discount rate. A company with under three years of monthly prices, or a key whose plan lacks the monthly series, gets 1.0 (noted in the app).
 - The forecasts are measured, and the [backtest](docs/base-rates.md) shows what's left:
   - growth is under-forecast by about 3 points a year at 3–5 years, because paths fade to 2.5% terminal growth while 2019–2025 nominal growth ran higher;
   - the P10–P90 band holds 68% of 5-year outcomes, against 80%;

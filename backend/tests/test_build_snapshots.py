@@ -10,7 +10,8 @@ import pytest
 import requests
 
 from data_service import DataService
-from scripts.build_snapshots import build, previous_snapshot, snapshot
+from providers.base import RATE_LIMITED, ProviderError
+from scripts.build_snapshots import build, previous_snapshot, published_market, snapshot, value_now
 from store.repository import Repository
 from tests.conftest import APPLE, Clock, FakeProviders
 
@@ -68,13 +69,54 @@ def test_demo_data_an_old_schema_or_another_ticker_is_not_kept(published) -> Non
     assert previous_snapshot(URL, "MSFT", get=fetch(Answer(200, published))) is None
 
 
-def test_build_values_now_else_keeps_the_published_snapshot() -> None:
-    fresh, old = {"apply": {"price_as_of_date": "2026-12-07"}}, {"apply": {"price_as_of_date": "2026-12-04"}}
+def test_build_values_now_else_values_again_at_the_published_price() -> None:
+    fresh, again = {"apply": {"price_as_of_date": "2026-12-07"}}, {"apply": {"price_as_of_date": "2026-12-04"}}
+    seen: list[tuple[str, object]] = []
+
+    def value(ticker: str, market: object) -> dict | None:
+        seen.append((ticker, market))
+        if ticker == "AAPL":
+            return fresh
+        return again if market == "MSFT's published snapshot" else None
+
     snapshots, kept = build(
         ["AAPL", "MSFT", "NVDA"],
-        value=lambda t: fresh if t == "AAPL" else None,
-        previous=lambda t: old if t == "MSFT" else None,
+        value=value,
+        previous=lambda t: {"MSFT": "MSFT's published snapshot"}.get(t),
     )
-    assert snapshots == {"AAPL": fresh, "MSFT": old}
+    assert snapshots == {"AAPL": fresh, "MSFT": again}
     assert kept == ["MSFT"]
-    assert build(["MSFT"], value=lambda t: None) == ({}, [])
+    assert seen == [("AAPL", None), ("MSFT", None), ("MSFT", "MSFT's published snapshot"), ("NVDA", None)]
+    assert build(["MSFT"], value=lambda t, m: None) == ({}, [])
+
+
+def test_a_kept_price_is_valued_with_todays_model(published, tmp_path, clock: Clock) -> None:
+    """With no price today, the published snapshot gives its price, date
+    and measured beta, and the valuation is redone with today's filings and
+    model, so a model change reaches every company."""
+    apply = published["apply"]
+    market = published_market(published)
+    assert (market.price, market.price_as_of_date, market.beta) == (
+        apply["company_current_price"],
+        apply["price_as_of_date"],
+        apply["wacc"]["reported_beta"],
+    )
+    assert not market.is_demo_data and not market.beta_is_default
+
+    offline = FakeProviders()
+    offline.market.fail = ProviderError(RATE_LIMITED, "alpha_vantage: 25 requests per day")
+    service = DataService(
+        Repository(tmp_path / "fresh.db"), offline, refresh_on_request=True, now=clock, clock=clock.monotonic
+    )
+    assert value_now(service, "AAPL") is None
+    old = copy.deepcopy(published)
+    for mode in old.values():
+        mode["company_current_price"], mode["base_case_value_per_share"] = 200.0, -1.0  # an older model's value
+    again = value_now(service, "AAPL", old)
+    assert again is not None
+    for mode in ("apply", "inform"):
+        assert again[mode]["company_current_price"] == 200.0
+        assert again[mode]["price_as_of_date"] == apply["price_as_of_date"]
+        assert again[mode]["demo_mode"]["market_data"] is False
+    # Valued again: the same as today's model gives at $200 (only the debt weight moves with the price).
+    assert again["apply"]["base_case_value_per_share"] == pytest.approx(apply["base_case_value_per_share"], rel=0.05)
