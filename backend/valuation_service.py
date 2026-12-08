@@ -337,12 +337,12 @@ def build_valuation(
     beta = float(np.clip(market.beta, *BETA_BOUNDS))
     if market.beta_is_default and not market.is_demo_data:
         warnings.append(
-            "The market-data provider gave no beta for this company (a free Alpha Vantage key doesn't include "
-            "it), so 1.0, the market average, is used for the discount rate."
+            "No beta could be measured for this company (it needs three years of monthly prices, and the "
+            "market-data provider may not supply them), so 1.0, the market average, is used for the discount rate."
         )
     if beta != market.beta:
         warnings.append(
-            f"Reported beta {market.beta:.2f} is outside [{BETA_BOUNDS[0]}, {BETA_BOUNDS[1]}]; {beta:.2f} is used "
+            f"The market beta {market.beta:.2f} is outside [{BETA_BOUNDS[0]}, {BETA_BOUNDS[1]}]; {beta:.2f} is used "
             "for the discount rate."
         )
     equity_market_value = market.price * shares.shares

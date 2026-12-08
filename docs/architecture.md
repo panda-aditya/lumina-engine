@@ -6,7 +6,7 @@
 flowchart LR
     subgraph Jobs["Ingestion (python -m jobs.ingest, cron or LUMINA_SCHEDULER)"]
         SEC["SEC EDGAR: ticker map + companyfacts"]
-        AV["Alpha Vantage: GLOBAL_QUOTE (+ OVERVIEW on paid plans)"]
+        AV["Alpha Vantage: monthly adjusted prices (price, beta), GLOBAL_QUOTE (+ OVERVIEW on paid plans)"]
         FRED["FRED public CSV: DGS10 + regime series"]
     end
     Jobs --> Store[("Point-in-time store (SQLite)")]

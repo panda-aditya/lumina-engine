@@ -29,10 +29,10 @@ Check `demo_mode.market_data_reason` / `demo_mode.financials_reason` in the resp
 - `request_failed` / `fetch_failed` — a network-level failure reaching the provider
 
 **The static site shows only "DEMO"**
-The site's build couldn't value any ticker with live data. Open the latest **Deploy site** run in the Actions tab: the "Build valuation snapshots" step logs why each ticker was skipped (`no live price (rate_limited)`, `no live price (premium_endpoint)`, `no live filings (fetch_failed)`). Check that the secret is a repository secret named exactly `ALPHA_VANTAGE_API_KEY` (Settings → Secrets and variables → Actions), not an environment secret. A key that ran out of its 25 calls works again the next day.
+The site's build couldn't value any ticker with live data. Open the latest **Deploy site** run in the Actions tab: the "Build valuation snapshots" step logs why each ticker was skipped (`no live price (rate_limited)`, `no live price (premium_endpoint)`, `no live filings (fetch_failed)`). Check that the secret is a repository secret named exactly `ALPHA_VANTAGE_API_KEY` (Settings → Secrets and variables → Actions), not an environment secret. A key that ran out of its 25 calls works again the next day. A ticker that was published before keeps its last valuation when a build can't value it (the log says `kept the published snapshot`), so a site that once had live data goes stale rather than back to the demo.
 
-**"No beta" note in Data notes**
-A free Alpha Vantage key gets the price but not the company overview, which has beta, so 1.0 (the market average) is used for the discount rate.
+**"No beta could be measured" in Data notes**
+Beta is measured from the last five years of monthly prices against the S&P 500 (SPY), and needs at least three. A company listed more recently, or an Alpha Vantage key whose plan doesn't include the monthly series, gets 1.0 (the market average) for the discount rate.
 
 **A valuation number looks wildly wrong (e.g. absurdly high or low)**
 Check, in order:

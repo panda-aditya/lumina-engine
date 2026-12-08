@@ -17,6 +17,8 @@ The workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) doe
 2. builds the frontend as a static site that reads those snapshots (`NEXT_PUBLIC_STATIC_SNAPSHOTS=1`);
 3. publishes it.
 
+If a ticker can't be valued on a build (the day's calls are spent, or a provider is down), the site keeps the valuation it published for that ticker last time, and the run shows a warning listing the kept tickers. The workflow reads the published snapshots from the site itself (`PREVIOUS_SNAPSHOTS_URL`); one that doesn't match the current format is not kept.
+
 It runs on every push to `main`, each weekday at 22:17 UTC (after the US close, to refresh prices), and on demand from the Actions tab.
 
 ### One-time setup
@@ -26,7 +28,7 @@ It runs on every push to `main`, each weekday at 22:17 UTC (after the US close, 
 3. **Get a free Alpha Vantage key** at <https://www.alphavantage.co/support/#api-key>. Add it under Settings → Secrets and variables → Actions → New repository secret, named `ALPHA_VANTAGE_API_KEY`. Without it the site publishes only the demo company, clearly marked as demo data.
 4. Optional:
    - a secret `SEC_USER_AGENT` such as `Your Name you@example.com`: SEC asks automated clients for a contact address;
-   - a variable `SNAPSHOT_TICKERS` such as `AAPL MSFT NVDA COST`. The free key allows 25 calls a day. It no longer includes Alpha Vantage's company overview (beta and share count), so after the first ticker each one uses a single price call: about 20 tickers. Without the overview every company's beta is 1.0, which the app notes. The default list is in `build_snapshots.py`.
+   - a variable `SNAPSHOT_TICKERS` such as `AAPL MSFT NVDA COST`. The free key allows 25 calls a day. Each ticker uses one: its monthly price series, which gives the latest close and, with the S&P 500's series (one more call a build), the company's beta. That is about 20 tickers. The default list is in `build_snapshots.py`.
 5. **Merge to `main`**, or run the workflow from the Actions tab. The site appears at `https://<user>.github.io/<repository>/`.
 
 ### Building it locally

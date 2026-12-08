@@ -36,5 +36,6 @@ class MarketSnapshot:
     """Set when this is stored (real) data that a refresh just failed to
     update, e.g. "rate_limited". The valuation reports it as a data note."""
     beta_is_default: bool = False
-    """True when the provider gave no beta and 1.0 stands in for it (a free
-    Alpha Vantage key gets no company overview). Reported as a data note."""
+    """True when no beta could be measured (under three years of monthly
+    prices, or none from the provider) and 1.0 stands in for it. Reported as
+    a data note."""

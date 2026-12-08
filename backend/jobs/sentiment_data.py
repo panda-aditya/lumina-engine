@@ -51,6 +51,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import requests
 
 from providers.base import NOT_FOUND, ProviderError
@@ -62,6 +63,14 @@ INSIDER_DIR = BACKEND_DIR / "data" / "insider"
 MACRO_PATH = BACKEND_DIR / "data" / "macro.json.gz"
 SHORT_INTEREST_DIR = BACKEND_DIR / "data" / "short_interest"
 NEWS_PATH = BACKEND_DIR / "data" / "news_tone.json.gz"
+NEWS_COMPANIES_PATH = BACKEND_DIR / "evaluation" / "news_companies.json"
+"""The companies news tone is fetched for, committed so that a run needs no
+SEC frames: CIK -> name, largest public float first."""
+NEWS_LIST_SIZE = 600
+FLOAT_CEILING = 1e13
+"""No company has had a public float of ten trillion dollars."""
+MAX_FLOAT_TO_REVENUE = 300.0
+"""Above this many times its largest revenue, a reported float is taken as a scaling mistake."""
 
 FIRST_YEAR = 2009
 FLOAT_TAG = "EntityPublicFloat"
@@ -467,22 +476,47 @@ def load_news_tone(path: Path) -> dict[str, list[tuple[str, float]]]:
 
 
 def news_companies(frames_dir: Path, limit: int) -> dict[str, str]:
-    """The `limit` filers with the largest public float since 2016, with
-    their names from the revenue frames: the companies most likely to be
-    in the news."""
-    largest: dict[str, float] = {}
-    for cik, rows in load_public_float(frames_dir).items():
-        recent = [v for d, v, _ in rows if d >= "2016-06-01"]
-        if recent:
-            largest[cik] = max(recent)
+    """The `limit` filers with the largest public float since 2016, with their
+    names from the revenue frames: the companies most likely to be in the news.
+
+    Many filers report their float a thousand or a million times too large,
+    some for years running, so each company is ranked on the median of the
+    floats that are believable: at most `FLOAT_CEILING` and at most
+    `MAX_FLOAT_TO_REVENUE` times the largest annual revenue it has reported.
+    A company with no revenue on file is left out."""
     names: dict[str, str] = {}
+    revenue: dict[str, float] = {}
     for path in sorted(frames_dir.glob("Revenue*_CY20*.json.gz")):
         with gzip.open(path, "rt", encoding="utf-8") as f:
             for row in json.load(f):
+                cik = str(row["cik"])
                 if row.get("entityName"):
-                    names[str(row["cik"])] = str(row["entityName"])
-    ranked = sorted((c for c in largest if c in names), key=lambda c: -largest[c])
+                    names[cik] = str(row["entityName"])
+                try:
+                    revenue[cik] = max(revenue.get(cik, 0.0), float(row["val"]))
+                except (KeyError, TypeError, ValueError):
+                    continue
+    size: dict[str, float] = {}
+    for cik, rows in load_public_float(frames_dir).items():
+        cap = min(FLOAT_CEILING, MAX_FLOAT_TO_REVENUE * revenue.get(cik, 0.0))
+        believable = [v for d, v, _ in rows if d >= "2016-06-01" and v <= cap]
+        if believable and cik in names:
+            size[cik] = float(np.median(believable))
+    ranked = sorted(size, key=lambda c: -size[c])
     return {cik: names[cik] for cik in ranked[:limit]}
+
+
+def news_company_list(frames_dir: Path, path: Path, limit: int, *, rebuild: bool = False) -> dict[str, str]:
+    """The first `limit` companies of the committed list; with `rebuild` (or
+    no list yet), the list is recomputed from the SEC frames and saved."""
+    if rebuild or not path.exists():
+        companies = news_companies(frames_dir, NEWS_LIST_SIZE)
+        if not companies:
+            raise SystemExit(f"No SEC frames in {frames_dir}: run --only float first, or use {path.name} from git")
+        path.write_text(json.dumps(companies, indent=0, ensure_ascii=False) + "\n", encoding="utf-8")
+    with path.open(encoding="utf-8") as f:
+        listed: dict[str, str] = json.load(f)
+    return dict(list(listed.items())[:limit])
 
 
 # --- CLI ---------------------------------------------------------------------------------------
@@ -495,6 +529,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--news-limit", type=int, default=600, help="companies to fetch news tone for")
     parser.add_argument("--refresh", action="store_true", help="re-download public-float frames")
+    parser.add_argument(
+        "--rebuild-news-list", action="store_true", help=f"recompute {NEWS_COMPANIES_PATH.name} from the SEC frames"
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -527,7 +564,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.only in (None, "news"):
         # Stopping the job (SIGTERM) exits through fetch_news_tone's save.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-        print("news tone:", fetch_news_tone(NEWS_PATH, news_companies(FRAMES_DIR, args.news_limit)))
+        companies = news_company_list(FRAMES_DIR, NEWS_COMPANIES_PATH, args.news_limit, rebuild=args.rebuild_news_list)
+        print("news tone:", fetch_news_tone(NEWS_PATH, companies))
     return 0
 
 

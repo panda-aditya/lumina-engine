@@ -13,7 +13,8 @@ name: Deploy site
 #   - optional secret SEC_USER_AGENT: "Your Name your@email" (SEC asks for
 #     a contact address).
 #   - optional variable SNAPSHOT_TICKERS: e.g. "AAPL MSFT NVDA" (at most
-#     ~20 on the free key's 25 calls a day).
+#     ~20 on the free key's 25 calls a day: one per ticker, plus one for
+#     the S&P 500 series behind beta).
 
 on:
   push:
@@ -43,6 +44,9 @@ jobs:
           cache: "pip"
           cache-dependency-path: backend/requirements.lock
 
+      - id: pages
+        uses: actions/configure-pages@v5
+
       - name: Build valuation snapshots
         working-directory: backend
         env:
@@ -50,6 +54,8 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           SNAPSHOT_TICKERS: ${{ vars.SNAPSHOT_TICKERS }}
+          # A ticker that can't be valued today keeps the snapshot published now.
+          PREVIOUS_SNAPSHOTS_URL: ${{ steps.pages.outputs.base_url }}/snapshots
         run: |
           pip install --require-hashes -r requirements.lock
           python -m scripts.build_snapshots $SNAPSHOT_TICKERS
@@ -59,9 +65,6 @@ jobs:
           node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
-
-      - id: pages
-        uses: actions/configure-pages@v5
 
       - name: Build the static site
         working-directory: frontend

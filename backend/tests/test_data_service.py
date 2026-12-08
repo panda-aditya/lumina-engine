@@ -89,7 +89,7 @@ def test_a_quote_without_overview_uses_the_filing_and_a_noted_beta(repo, provide
     assert not response.demo_mode.market_data
     assert response.wacc.reported_beta == 1.0
     assert response.pipeline.shares_source.startswith("sec")
-    assert any("gave no beta" in w for w in response.data_warnings)
+    assert any("No beta could be measured" in w for w in response.data_warnings)
 
 
 def test_nothing_stored_and_fetch_fails_falls_back_to_demo(repo, providers, clock) -> None:

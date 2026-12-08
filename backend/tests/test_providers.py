@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
+import numpy as np
 import pytest
 import requests
 
-from providers.alphavantage import AlphaVantageProvider
+from providers.alphavantage import AlphaVantageProvider, monthly_beta, monthly_returns
 from providers.base import HttpProvider, ProviderError, RateLimiter
 from providers.fred import FREDProvider
 from providers.sec import SECProvider
@@ -145,8 +147,44 @@ OVERVIEW = {"MarketCapitalization": "3000000000000", "SharesOutstanding": "15000
 QUOTE = {"Global Quote": {"05. price": "205.50", "07. latest trading day": "2026-12-04"}}
 
 
-def alpha_vantage(http: FakeHttp, quota=None, key: str = "KEY") -> AlphaVantageProvider:
-    return AlphaVantageProvider(key, quota=quota, http_get=http, sleep=lambda s: None, min_interval=0)
+def alpha_vantage(http: FakeHttp, quota=None, key: str = "KEY", monthly: bool = False) -> AlphaVantageProvider:
+    """`monthly=False` (most tests): price from GLOBAL_QUOTE, beta from OVERVIEW."""
+    return AlphaVantageProvider(
+        key,
+        quota=quota,
+        monthly=monthly,
+        today=lambda: date(2026, 12, 7),
+        http_get=http,
+        sleep=lambda s: None,
+        min_interval=0,
+    )
+
+
+def monthly_series(returns: list[float], last_day: str = "2026-12-04", start: float = 100.0) -> dict:
+    """A TIME_SERIES_MONTHLY_ADJUSTED answer whose month-on-month returns are
+    `returns`, ending with a month in progress on `last_day`."""
+    year, month = int(last_day[:4]), int(last_day[5:7])
+    months = []
+    for _ in range(len(returns) + 1):
+        months.append((year, month))
+        year, month = (year - 1, 12) if month == 1 else (year, month - 1)
+    months.reverse()
+    prices = [start]
+    for r in returns:
+        prices.append(prices[-1] * (1 + r))
+    series = {}
+    for i, ((y, m), price) in enumerate(zip(months, prices, strict=True)):
+        day = last_day if i == len(months) - 1 else f"{y:04d}-{m:02d}-28"
+        # The raw close is half the adjusted one before a 2:1 split, to show which is used for what.
+        series[day] = {"4. close": f"{price / 2:.6f}", "5. adjusted close": f"{price:.6f}"}
+    return {"Meta Data": {}, "Monthly Adjusted Time Series": series}
+
+
+def market_and_stock(beta: float, n: int = 62) -> tuple[list[float], list[float]]:
+    rng = np.random.default_rng(7)
+    market = list(rng.normal(0.01, 0.045, n))
+    stock = [0.002 + beta * m + e for m, e in zip(market, rng.normal(0, 0.002, n), strict=True)]
+    return market, stock
 
 
 PREMIUM_NOTE = {
@@ -158,6 +196,11 @@ BURST_NOTE = {
     "sparingly (1 request per second). You may subscribe to any of the premium plans at "
     "https://www.alphavantage.co/premium/ to lift the free key rate limit (25 requests per day), raise the "
     "per-second burst limit, and instantly unlock all premium endpoints"
+}
+DAILY_NOTE = {
+    "Information": "Thank you for using Alpha Vantage! Our standard API rate limit is 25 requests per day. Please "
+    "subscribe to any of the premium plans at https://www.alphavantage.co/premium/ to instantly remove all daily "
+    "rate limits."
 }
 
 
@@ -198,19 +241,41 @@ def test_alpha_vantage_premium_price_endpoint_is_reported() -> None:
 def test_alpha_vantage_waits_and_retries_once_after_a_burst_answer() -> None:
     waits: list[float] = []
     http = FakeHttp(FakeResponse(200, BURST_NOTE), FakeResponse(200, QUOTE), FakeResponse(200, OVERVIEW))
-    provider = AlphaVantageProvider("KEY", http_get=http, sleep=waits.append, min_interval=0)
+    provider = AlphaVantageProvider("KEY", monthly=False, http_get=http, sleep=waits.append, min_interval=0)
     assert provider.market_quote("AAPL").price == 205.5
     assert waits == [2.0]
     assert [r["params"]["function"] for r in http.requests] == ["GLOBAL_QUOTE", "GLOBAL_QUOTE", "OVERVIEW"]
 
 
 def test_alpha_vantage_daily_limit_on_the_price_stops_the_quote() -> None:
-    limited = {"Information": "Our standard API rate limit is 25 requests per day."}
-    http = FakeHttp(FakeResponse(200, limited))
+    http = FakeHttp(FakeResponse(200, DAILY_NOTE))
     with pytest.raises(ProviderError) as info:
         alpha_vantage(http).market_quote("AAPL")
     assert info.value.reason == "rate_limited"
     assert len(http.requests) == 1  # OVERVIEW would be refused the same way
+
+
+def test_alpha_vantage_a_second_burst_answer_is_a_rate_limit_not_a_premium_endpoint() -> None:
+    http = FakeHttp(FakeResponse(200, BURST_NOTE), FakeResponse(200, BURST_NOTE))
+    provider = AlphaVantageProvider("KEY", monthly=False, http_get=http, sleep=lambda _: None, min_interval=0)
+    with pytest.raises(ProviderError) as info:
+        provider.market_quote("AAPL")
+    assert info.value.reason == "rate_limited"
+
+
+def test_alpha_vantage_daily_limit_on_the_monthly_series_keeps_it_for_tomorrow() -> None:
+    """The daily-limit note mentions the premium plans too; it must not be
+    read as "this endpoint is premium", which would stop measuring beta."""
+    http = FakeHttp(FakeResponse(200, DAILY_NOTE))
+    provider = alpha_vantage(http, monthly=True)
+    with pytest.raises(ProviderError) as info:
+        provider.market_quote("AAPL")
+    assert info.value.reason == "rate_limited"
+    assert len(http.requests) == 1
+    http.responses.append(FakeResponse(200, DAILY_NOTE))
+    with pytest.raises(ProviderError):
+        provider.market_quote("AAPL")
+    assert http.requests[-1]["params"]["function"] == "TIME_SERIES_MONTHLY_ADJUSTED"
 
 
 def test_alpha_vantage_rate_limit_note_is_typed() -> None:
@@ -234,6 +299,86 @@ def test_alpha_vantage_without_key_makes_no_call() -> None:
         alpha_vantage(http, key="").market_quote("AAPL")
     assert info.value.reason == "no_api_key"
     assert http.requests == []
+
+
+def closes_of(answer: dict) -> list[tuple[str, float, float]]:
+    rows = answer["Monthly Adjusted Time Series"].items()
+    return sorted((day, float(row["4. close"]), float(row["5. adjusted close"])) for day, row in rows)
+
+
+def test_monthly_beta_is_the_slope_on_the_market() -> None:
+    market, stock = market_and_stock(1.5)
+    assert monthly_beta(closes_of(monthly_series(stock)), closes_of(monthly_series(market))) == pytest.approx(
+        1.5, abs=0.05
+    )
+
+
+def test_monthly_returns_skip_gaps_and_the_month_in_progress() -> None:
+    closes = [("2026-09-30", 1.0, 100.0), ("2026-10-30", 1.0, 110.0), ("2026-12-31", 1.0, 99.0), ("2027-01-15", 1.0, 1)]
+    assert monthly_returns(closes) == {"2026-10": pytest.approx(0.10)}  # no November; January is in progress
+
+
+def test_monthly_beta_needs_three_years() -> None:
+    market, stock = market_and_stock(1.2, n=30)  # a recent listing
+    assert monthly_beta(closes_of(monthly_series(stock)), closes_of(monthly_series(market))) is None
+
+
+def test_alpha_vantage_prices_and_measures_beta_from_the_monthly_series() -> None:
+    """One call per ticker plus one a day for SPY; no GLOBAL_QUOTE or OVERVIEW."""
+    market, stock = market_and_stock(1.3)
+    http = FakeHttp(
+        FakeResponse(200, monthly_series(stock)),
+        FakeResponse(200, monthly_series(market)),
+        FakeResponse(200, monthly_series(stock)),
+    )
+    provider = alpha_vantage(http, monthly=True)
+    quote = provider.market_quote("AAPL")
+    assert (quote.price_as_of, quote.shares_outstanding) == ("2026-12-04", 0.0)
+    assert quote.price == pytest.approx(
+        float(monthly_series(stock)["Monthly Adjusted Time Series"]["2026-12-04"]["4. close"])
+    )
+    assert quote.beta == pytest.approx(1.3, abs=0.02)
+    provider.market_quote("MSFT")
+    assert [(r["params"]["function"], r["params"]["symbol"]) for r in http.requests] == [
+        ("TIME_SERIES_MONTHLY_ADJUSTED", "AAPL"),
+        ("TIME_SERIES_MONTHLY_ADJUSTED", "SPY"),
+        ("TIME_SERIES_MONTHLY_ADJUSTED", "MSFT"),
+    ]
+
+
+def test_alpha_vantage_asks_for_a_quote_when_the_monthly_close_is_old() -> None:
+    market, stock = market_and_stock(0.8)
+    http = FakeHttp(
+        FakeResponse(200, monthly_series(stock, last_day="2026-11-27")),
+        FakeResponse(200, monthly_series(market, last_day="2026-11-27")),
+        FakeResponse(200, QUOTE),
+    )
+    quote = alpha_vantage(http, monthly=True).market_quote("AAPL")
+    assert (quote.price, quote.price_as_of) == (205.5, "2026-12-04")
+    assert quote.beta == pytest.approx(0.8, abs=0.02)
+
+
+def test_alpha_vantage_falls_back_when_the_monthly_series_is_premium() -> None:
+    http = FakeHttp(
+        FakeResponse(200, PREMIUM_NOTE),
+        FakeResponse(200, QUOTE),
+        FakeResponse(200, OVERVIEW),
+        FakeResponse(200, QUOTE),
+        FakeResponse(200, OVERVIEW),
+    )
+    provider = alpha_vantage(http, monthly=True)
+    assert (provider.market_quote("AAPL").beta, provider.market_quote("MSFT").beta) == (1.2, 1.2)
+    functions = [r["params"]["function"] for r in http.requests]
+    assert functions == ["TIME_SERIES_MONTHLY_ADJUSTED", "GLOBAL_QUOTE", "OVERVIEW", "GLOBAL_QUOTE", "OVERVIEW"]
+
+
+def test_alpha_vantage_keeps_the_price_when_the_market_series_is_refused() -> None:
+    market, stock = market_and_stock(1.1)
+    limited = DAILY_NOTE
+    http = FakeHttp(FakeResponse(200, monthly_series(stock)), FakeResponse(200, limited), FakeResponse(200, limited))
+    quote = alpha_vantage(http, monthly=True).market_quote("AAPL")
+    assert quote.price_as_of == "2026-12-04"
+    assert quote.beta is None  # the valuation then uses 1.0, with a note
 
 
 def test_alpha_vantage_missing_beta_is_none() -> None:

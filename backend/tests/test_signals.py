@@ -33,6 +33,8 @@ from jobs.sentiment_data import (
     load_public_float,
     load_short_interest,
     month_end_short_interest,
+    news_companies,
+    news_company_list,
     news_query,
     parse_tone_timeline,
     short_interest_months,
@@ -133,6 +135,48 @@ def test_fetch_news_tone_resumes_and_skips(tmp_path) -> None:
     assert fetch_news_tone(path, {"1": "Apple Inc."}, get=get)["cached"] == 1
     assert queries == ['"Apple"', '"Broken Widgets"']
     assert load_news_tone(path) == {"1": [("2024-01-02", 2.0)]}
+
+
+def write_frame(directory: Path, name: str, rows: list[dict[str, Any]]) -> None:
+    with gzip.open(directory / f"{name}.json.gz", "wt", encoding="utf-8") as f:
+        json.dump(rows, f)
+
+
+def test_news_companies_rank_on_believable_floats(tmp_path) -> None:
+    revenue = [
+        {"cik": 1, "entityName": "Big Co", "val": 4e11},
+        {"cik": 2, "entityName": "Car Wash Co", "val": 9e8},  # floats reported 1,000 times too large
+        {"cik": 3, "entityName": "Mid Co", "val": 5e10},
+        {"cik": 4, "entityName": "Typo Co", "val": 6e9},  # one float a million times too large
+        {"cik": 5, "entityName": "Old Co", "val": 1e12},  # no float since 2016
+    ]
+    write_frame(tmp_path, "Revenues_CY2023", revenue)
+    floats = {
+        2015: [(5, 9e11)],
+        2021: [(1, 2e12), (2, 1.4e12), (3, 3e11), (4, 4e15), (6, 9e12)],  # 6 has no revenue, so no name
+        2022: [(1, 2.4e12), (2, 9e11), (3, 2e11), (4, 5e9)],
+        2023: [(1, 3e12), (2, 8e11), (3, 2.5e11), (4, 6e9)],
+    }
+    for year, rows in floats.items():
+        dated = [{"cik": c, "end": f"{year}-06-30", "val": v, "accn": f"{c}-{year}"} for c, v in rows]
+        write_frame(tmp_path, f"EntityPublicFloat_CY{year}Q2I", dated)
+
+    assert list(news_companies(tmp_path, 10).items()) == [("1", "Big Co"), ("3", "Mid Co"), ("4", "Typo Co")]
+    assert news_companies(tmp_path, 1) == {"1": "Big Co"}
+
+
+def test_news_company_list_reads_the_committed_list_and_rebuilds_on_request(tmp_path) -> None:
+    listed = tmp_path / "news_companies.json"
+    listed.write_text(json.dumps({"9": "Nine Co", "8": "Eight Co", "7": "Seven Co"}), encoding="utf-8")
+    assert list(news_company_list(tmp_path, listed, 2)) == ["9", "8"]
+
+    with pytest.raises(SystemExit, match="No SEC frames"):
+        news_company_list(tmp_path, listed, 2, rebuild=True)
+
+    write_frame(tmp_path, "Revenues_CY2023", [{"cik": 1, "entityName": "Big Co", "val": 4e11}])
+    write_frame(tmp_path, "EntityPublicFloat_CY2023Q2I", [{"cik": 1, "end": "2023-06-30", "val": 3e12}])
+    assert news_company_list(tmp_path, listed, 2, rebuild=True) == {"1": "Big Co"}
+    assert json.loads(listed.read_text(encoding="utf-8")) == {"1": "Big Co"}
 
 
 def test_news_tone_needs_a_month_of_coverage() -> None:
