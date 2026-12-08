@@ -8,7 +8,7 @@ Errors, biases and widths are in percentage points; bias is forecast minus reali
 - Companies: 300 in the universe, 300 with usable filings, 284 with at least one scored forecast. 14 filed their first 10-K after their 2018 fiscal year (IPOs and spin-offs) and enter at that 10-K.
 - Forecast origins scored: 1683. One-year revenue moves beyond +/-100%: 14.
 - Not scored: origin history under 2 years 5, origin nothing realized yet 313, year not current when filed 20.
-- Filings fetched: 2026-12-06T08:48:40Z to 2026-12-06T08:51:49Z.
+- Filings fetched: 2026-12-08T10:59:06Z to 2026-12-08T11:02:54Z.
 
 | Fiscal year | Companies with a 10-K | Origins scored |
 |---|---:|---:|
@@ -28,7 +28,7 @@ Errors, biases and widths are in percentage points; bias is forecast minus reali
 
 | Forecast | h=1 | h=2 | h=3 | h=4 | h=5 |
 |---|---|---|---|---|---|
-| Model (app defaults) | 13.2 / 7.0 | 10.6 / 6.3 | 8.1 / 5.3 | 6.7 / 4.4 | 5.8 / 3.9 |
+| Model (app defaults) | 13.2 / 7.0 | 10.6 / 6.2 | 8.1 / 5.3 | 6.7 / 4.4 | 5.9 / 4.0 |
 | Model without the market multiple | 13.4 / 7.3 | 10.7 / 6.6 | 8.3 / 5.5 | 6.9 / 4.6 | 6.0 / 4.1 |
 | Last year's growth | 17.6 / 8.8 | 18.2 / 9.8 | 17.1 / 9.5 | 15.5 / 8.2 | 12.9 / 6.8 |
 | Historical CAGR | 14.5 / 7.9 | 12.3 / 7.1 | 10.2 / 6.5 | 9.1 / 5.7 | 8.5 / 5.2 |
@@ -40,43 +40,43 @@ Errors, biases and widths are in percentage points; bias is forecast minus reali
 
 | h | n | Bias | Inside P10-P90 (target 80%) | Below P10 (10%) | Below P50 (50%) | Above P90 (10%) | Mean width | Interval score |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1683 | -2.1 | 76% | 10% | 52% | 14% | 34.6 | 78.9 |
-| 2 | 1391 | -1.6 | 76% | 8% | 51% | 16% | 30.2 | 59.9 |
+| 1 | 1683 | -2.1 | 76% | 10% | 52% | 14% | 34.6 | 78.8 |
+| 2 | 1391 | -1.7 | 76% | 8% | 51% | 16% | 30.2 | 60.0 |
 | 3 | 1124 | -2.9 | 77% | 4% | 42% | 19% | 25.7 | 44.4 |
-| 4 | 875 | -3.5 | 74% | 4% | 34% | 21% | 20.4 | 36.1 |
-| 5 | 641 | -3.2 | 68% | 6% | 31% | 26% | 15.8 | 32.3 |
+| 4 | 875 | -3.5 | 74% | 4% | 35% | 22% | 20.4 | 36.2 |
+| 5 | 641 | -3.2 | 68% | 6% | 32% | 26% | 15.8 | 32.3 |
 
 ### By growth anchor at the origin
 
 | Slice | h | n | MAE | Median AE | Bias | Zero growth MAE | Inside P10-P90 | Below P10 | Above P90 | Rank corr. |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| anchor <5% | 1 | 772 | 14.8 | 7.2 | -4.7 | 14.8 | 68% | 13% | 19% | -0.09 |
-| anchor 5-15% | 1 | 629 | 9.4 | 5.9 | 0.4 | 10.6 | 83% | 7% | 9% | +0.10 |
-| anchor 15-30% | 1 | 194 | 13.7 | 7.9 | -2.5 | 16.2 | 82% | 5% | 13% | +0.06 |
-| anchor >=30% | 1 | 88 | 25.5 | 18.9 | 3.6 | 25.1 | 77% | 10% | 12% | -0.03 |
-| anchor <5% | 3 | 486 | 9.5 | 6.0 | -5.9 | 10.5 | 65% | 7% | 28% | -0.17 |
+| anchor <5% | 1 | 772 | 14.8 | 7.2 | -4.7 | 14.8 | 68% | 12% | 19% | -0.09 |
+| anchor 5-15% | 1 | 629 | 9.4 | 5.9 | 0.3 | 10.6 | 83% | 7% | 9% | +0.10 |
+| anchor 15-30% | 1 | 194 | 13.7 | 7.8 | -2.5 | 16.2 | 82% | 5% | 13% | +0.06 |
+| anchor >=30% | 1 | 88 | 25.5 | 18.8 | 3.6 | 25.1 | 77% | 10% | 12% | -0.03 |
+| anchor <5% | 3 | 486 | 9.6 | 5.9 | -6.0 | 10.5 | 65% | 7% | 28% | -0.17 |
 | anchor 5-15% | 3 | 427 | 6.0 | 4.3 | -1.2 | 7.5 | 85% | 3% | 13% | +0.09 |
-| anchor 15-30% | 3 | 147 | 7.5 | 5.9 | -1.7 | 10.4 | 89% | 1% | 10% | -0.05 |
-| anchor >=30% | 3 | 64 | 13.4 | 9.8 | 6.0 | 13.6 | 94% | 3% | 3% | +0.02 |
+| anchor 15-30% | 3 | 147 | 7.5 | 5.9 | -1.8 | 10.4 | 89% | 1% | 10% | -0.05 |
+| anchor >=30% | 3 | 64 | 13.4 | 9.9 | 6.1 | 13.6 | 94% | 3% | 3% | +0.02 |
 
 ### By origin fiscal year
 
 | Slice | h | n | MAE | Median AE | Bias | Zero growth MAE | Inside P10-P90 | Below P10 | Above P90 | Rank corr. |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| origin FY2018 | 1 | 266 | 9.0 | 5.3 | 1.6 | 9.5 | 85% | 9% | 6% | +0.27 |
-| origin FY2019 | 1 | 255 | 16.8 | 11.0 | 11.7 | 15.5 | 53% | 40% | 7% | +0.28 |
-| origin FY2020 | 1 | 246 | 23.5 | 13.0 | -21.3 | 24.9 | 48% | 1% | 51% | -0.29 |
-| origin FY2021 | 1 | 233 | 15.7 | 7.9 | -11.8 | 18.8 | 73% | 2% | 25% | +0.11 |
-| origin FY2022 | 1 | 229 | 10.8 | 7.1 | 2.5 | 11.0 | 92% | 4% | 4% | +0.08 |
-| origin FY2023 | 1 | 220 | 8.8 | 6.3 | 3.8 | 8.7 | 91% | 7% | 2% | +0.32 |
-| origin FY2024 | 1 | 210 | 7.4 | 4.4 | -1.2 | 8.3 | 95% | 2% | 3% | +0.28 |
-| origin FY2025 | 1 | 24 | 7.9 | 4.7 | -4.2 | 10.5 | 88% | 0% | 12% | +0.02 |
+| origin FY2018 | 1 | 266 | 9.0 | 5.4 | 1.6 | 9.5 | 85% | 9% | 6% | +0.27 |
+| origin FY2019 | 1 | 255 | 16.8 | 10.7 | 11.7 | 15.5 | 53% | 40% | 7% | +0.28 |
+| origin FY2020 | 1 | 246 | 23.5 | 13.1 | -21.3 | 24.9 | 48% | 1% | 51% | -0.29 |
+| origin FY2021 | 1 | 233 | 15.7 | 8.0 | -11.8 | 18.8 | 73% | 2% | 25% | +0.11 |
+| origin FY2022 | 1 | 229 | 10.8 | 7.0 | 2.4 | 11.0 | 92% | 4% | 4% | +0.08 |
+| origin FY2023 | 1 | 220 | 8.8 | 6.3 | 3.7 | 8.7 | 91% | 7% | 2% | +0.32 |
+| origin FY2024 | 1 | 210 | 7.4 | 4.4 | -1.3 | 8.3 | 95% | 2% | 3% | +0.28 |
+| origin FY2025 | 1 | 24 | 7.9 | 4.8 | -4.2 | 10.5 | 88% | 0% | 12% | +0.02 |
 
 ### Companies still listed vs. no longer listed
 
 | Slice | h | n | MAE | Median AE | Bias | Zero growth MAE | Inside P10-P90 | Below P10 | Above P90 | Rank corr. |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| still listed | 1 | 1332 | 12.8 | 6.9 | -2.3 | 13.7 | 77% | 9% | 14% | +0.11 |
+| still listed | 1 | 1332 | 12.8 | 6.9 | -2.4 | 13.7 | 77% | 9% | 14% | +0.11 |
 | no longer listed | 1 | 351 | 15.0 | 7.7 | -1.3 | 14.9 | 73% | 13% | 14% | +0.04 |
 | still listed | 3 | 937 | 8.0 | 5.2 | -2.9 | 9.5 | 78% | 4% | 19% | -0.02 |
 | no longer listed | 3 | 187 | 8.6 | 5.4 | -2.9 | 9.6 | 76% | 5% | 18% | +0.01 |

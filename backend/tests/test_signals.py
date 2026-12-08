@@ -18,6 +18,7 @@ from evaluation import returns as ret
 from evaluation.signals import (
     Row,
     compare_growth,
+    compare_market_growth,
     compare_spread,
     insider_activity_at,
     news_tone_at,
@@ -227,9 +228,53 @@ def test_a_spread_input_passes_only_if_it_predicts_the_miss_size() -> None:
     assert not compare_spread(rows, ("noise",), range(2014, 2021))["passes"]
 
 
+def market_observations(effect: float, years: range = range(2010, 2022)) -> list[Observation]:
+    """Synthetic company-years whose next-year growth rises `effect` per
+    unit of market multiple; every fifth has no multiple."""
+    rng = np.random.default_rng(7)
+    out = []
+    for year in years:
+        for i in range(400):
+            anchor, multiple = rng.normal(0.05, 0.1), rng.normal()
+            outcome = 0.02 + 0.4 * anchor + effect * multiple + rng.normal(0, 0.1)
+            out.append(
+                Observation(
+                    year,
+                    year + 1,
+                    [2e8, 6e8, 3e9, 2e10][i % 4],
+                    anchor,
+                    0.1,
+                    outcome,
+                    cik=str(i),
+                    multiple=None if i % 5 == 0 else multiple,
+                )
+            )
+    return out
+
+
+def test_the_market_multiple_test_compares_the_apps_two_growth_lines() -> None:
+    result = compare_market_growth(market_observations(0.03), range(2014, 2021))
+    assert result["passes"] and result["years_better"] == "7 of 7"
+    assert result["observations"] == 7 * 320 and result["coverage"] == pytest.approx(0.8)
+    assert not compare_market_growth(market_observations(0.0), range(2014, 2021))["passes"]
+
+
 def test_committed_results_adopt_nothing() -> None:
     signals = json.loads((RESULTS / "signals.json").read_text())
-    assert not any(item["passes"] for group in ("growth", "spread") for item in signals[group].values())
+    passing = {
+        (group, name) for group in ("growth", "spread") for name, item in signals[group].items() if item["passes"]
+    }
+    # Insider activity meets the rolling-origin bar for the growth range only just (a fifth
+    # year won by 0.008 points), and hasn't been through the app's backtest, so it isn't
+    # used (docs/sentiment.md, G).
+    assert passing == {("spread", "insider_activity")}
+    insider = signals["spread"]["insider_activity"]
+    assert insider["years_better"] == "5 of 8"
+    assert insider["pooled_pinball_pp"]["base"] - insider["pooled_pinball_pp"]["candidate"] < 0.02
+    # The market multiple, already used for growth, still earns its place; not for margins.
+    market = signals["market_multiple"]
+    assert market["growth"]["passes"] and market["growth"]["years_better"] == "8 of 8"
+    assert not market["fcf_margin_5y"]["passes"]
     returns = json.loads((RESULTS / "returns.json").read_text())
     assert returns["models"]["all"]["brier_skill_vs_coin"] < 0.005
 

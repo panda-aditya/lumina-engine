@@ -292,9 +292,14 @@ class MarketSignals(BaseModel):
     float_to_revenue: float | None = Field(description="Public float / latest annual revenue.")
     growth_without_market: float = Field(description="Base-rate near-term growth from size and recent growth alone.")
     growth_with_market: float | None = Field(
-        description="The same, also conditioned on the market multiple (None without a public float)."
+        description="The same, also conditioned on the market multiple (None without a believable public float)."
     )
     applied: bool = Field(description="True when the market multiple set the default near-term growth.")
+    float_ignored: bool = Field(
+        False,
+        description="True when the public float isn't used: more than 300 times the company's largest annual "
+        "revenue, or more than $10 trillion, which is most often a scaling mistake in the filing (see data_warnings).",
+    )
     equity_risk_premium: EquityRiskPremium
     regime: list[RegimeReading] = Field(
         description="Market regime readings, for context only: they didn't improve forecasts, so change nothing."

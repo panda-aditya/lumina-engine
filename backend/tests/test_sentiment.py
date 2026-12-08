@@ -17,18 +17,26 @@ from fastapi.testclient import TestClient
 import data_service
 import main
 from api import deps
-from base_rates import MULTIPLE_CLIP, load_base_rates, market_multiple
+from base_rates import (
+    FLOAT_CEILING,
+    MAX_FLOAT_TO_REVENUE,
+    MULTIPLE_CLIP,
+    believable_float,
+    load_base_rates,
+    market_multiple,
+)
 from data_service import ExternalData
-from jobs.base_rates import Observation, attach_multiples, fit_table, public_float_at
+from jobs.base_rates import Observation, attach_multiples, fit_table, observations, public_float_at
 from jobs.ingest import run_ingestion
 from jobs.sentiment_data import aggregate_insider_zip, quarters_through
 from schemas import ValuationRequest
 from sec_parser import parse_company_facts
 from sentiment import percentile, regime_reading
 from tests.conftest import APPLE, DATADOG, load_history, market_snapshot
-from tests.test_base_rates import synthetic
+from tests.test_base_rates import panel_of, synthetic
 from tests.test_data_service import service
-from valuation_service import build_valuation
+from valuation_engine import compute_fcf_profile
+from valuation_service import build_valuation, ignored_float_note, model_defaults
 
 # --- Public float and the market multiple ------------------------------------------------------
 
@@ -37,8 +45,21 @@ def test_market_multiple() -> None:
     assert market_multiple(None, 1e9) is None
     assert market_multiple(0.0, 1e9) is None
     assert market_multiple(5e9, 1e9) == pytest.approx(math.log(5))
-    assert market_multiple(1e15, 1e9) == MULTIPLE_CLIP[1]
+    assert market_multiple(1e11, 1e9) == MULTIPLE_CLIP[1]  # 100x: believable, held at about 55x
     assert market_multiple(1.0, 1e9) == MULTIPLE_CLIP[0]
+
+
+def test_a_float_far_beyond_revenue_is_a_scaling_mistake_not_a_valuation() -> None:
+    # Mister Car Wash's FY2021 10-K: a $1.38 trillion float on about $760M of revenue.
+    assert market_multiple(1.38e12, 7.6e8) is None
+    assert market_multiple(MAX_FLOAT_TO_REVENUE * 1e9, 1e9) == MULTIPLE_CLIP[1]  # 300x is still believed
+    assert market_multiple(301e9, 1e9) is None
+    assert market_multiple(1.01e13, 1e11) is None  # only 101x revenue, but above $10 trillion
+    assert believable_float(FLOAT_CEILING, 1e12) and not believable_float(FLOAT_CEILING * 1.01, 1e12)
+    # Checked against the company's largest revenue: one whose revenue fell keeps its float.
+    assert market_multiple(4e11, 1e9, largest_revenue=2e9) == MULTIPLE_CLIP[1]
+    assert market_multiple(7e11, 1e9, largest_revenue=2e9) is None
+    assert market_multiple(4e11, 1e9, largest_revenue=5e8) is None  # never below this year's revenue
 
 
 def facts_with_float(rows: list[tuple[str, float, str]]) -> dict:
@@ -87,6 +108,17 @@ def test_the_backtest_panel_matches_floats_as_the_parser_does() -> None:
     assert attach_multiples(obs, {})[0].multiple is None
 
 
+def test_the_fit_checks_a_float_against_the_history_up_to_its_origin() -> None:
+    growth, _ = observations(panel_of({2016: 2e9, 2017: 1.5e9, 2018: 1e9, 2019: 1.25e9, 2020: 2.4e9}))
+    by_origin = {o.fiscal_year: o for o in growth}
+    assert [by_origin[y].largest_revenue for y in (2017, 2018, 2019)] == [2e9, 2e9, 2e9]
+    floats = {"1": [("2017-06-30", 7e11, "a"), ("2018-06-29", 5e11, "b"), ("2019-06-28", 1e9, "c")]}
+    multiples = {o.fiscal_year: o.multiple for o in attach_multiples(growth, floats)}
+    assert multiples[2017] is None  # 350x the largest revenue so far; 2020's (292x) wasn't known yet
+    assert multiples[2018] == MULTIPLE_CLIP[1]  # 500x this year's revenue but 250x the largest: believed
+    assert multiples[2019] == pytest.approx(math.log(1e9 / 1.25e9))
+
+
 def test_market_lines_are_fitted_only_with_enough_multiples() -> None:
     plain = synthetic(2000, 2017, 0.03)
     assert fit_table(plain, plain, 2017).growth_market is None
@@ -122,6 +154,55 @@ def test_inform_mode_reports_the_market_multiple_but_changes_nothing() -> None:
     assert inform.assumptions.near_term_growth == pytest.approx(signals.growth_without_market)
     assert applied.assumptions.near_term_growth == pytest.approx(signals.growth_with_market)
     assert signals.growth_with_market != pytest.approx(signals.growth_without_market)
+
+
+@pytest.mark.parametrize("mode", ["apply", "inform"])
+def test_a_float_filed_far_too_large_is_reported_but_not_used(mode: str) -> None:
+    history = load_history(DATADOG)
+    scaled = replace(history, public_float=1000 * history.revenue[-1])  # 1,000x revenue
+    response = build_valuation(
+        "DDOG", scaled, market_snapshot(120.0, 3.5e8), 0.042, False, ValuationRequest(sentiment_mode=mode)
+    )
+    signals = response.market_signals
+    assert signals.float_ignored and not signals.applied and signals.growth_with_market is None
+    assert (signals.public_float, signals.public_float_as_of) == (scaled.public_float, "2025-06-30")
+    assert signals.float_to_revenue == pytest.approx(1000.0)
+    assert response.assumptions.near_term_growth == pytest.approx(signals.growth_without_market)
+    (note,) = [w for w in response.data_warnings if "public float" in w]
+    assert "$3.43 trillion as of 2025-06-30, 1,000 times the company's largest annual revenue" in note
+    assert "most likely a scaling mistake" in note and "size and recent growth only" in note
+
+
+def test_a_rich_but_believable_float_still_sets_growth() -> None:
+    history = load_history(DATADOG)
+    rich = replace(history, public_float=MAX_FLOAT_TO_REVENUE * history.revenue[-1])
+    response = build_valuation("DDOG", rich, market_snapshot(120.0, 3.5e8), 0.042, False, ValuationRequest())
+    signals = response.market_signals
+    assert signals.applied and not signals.float_ignored
+    expected = load_base_rates().latest().expected_growth(response.metrics.growth_anchor, history.revenue[-1], 4.0)
+    assert signals.growth_with_market == pytest.approx(expected)  # held at the 55x clip
+    assert not any("scaling mistake" in w for w in response.data_warnings)
+
+
+def test_a_float_is_checked_against_the_largest_revenue_in_the_history() -> None:
+    profile = compute_fcf_profile(load_history(DATADOG))
+    table = load_base_rates().latest()
+    shrinking = [4e9, 3e9, 2e9, 1e9]
+    kept = model_defaults(shrinking, profile, table, public_float=4e11)  # 400x this year, 100x the largest
+    assert kept.market_applied and not kept.float_ignored
+    dropped = model_defaults(shrinking, profile, table, public_float=1.3e12)  # 325x the largest
+    assert dropped.float_ignored and not dropped.market_applied
+    assert dropped.near_term_growth == dropped.growth_without_market
+    assert not model_defaults(shrinking, profile, table, public_float=None).float_ignored
+
+
+def test_the_note_says_why_the_float_was_not_believed() -> None:
+    note = ignored_float_note(1.65e13, "2016-06-30", 1.8e11)  # 92x revenue, but $16.5 trillion
+    assert "$16.50 trillion as of 2016-06-30, more than $10 trillion. That is most likely a scaling mistake" in note
+    # With little revenue a float that far above it can be real (Exact Sciences, FY2014).
+    small = ignored_float_note(1.4e9, "2014-06-30", 1.8e6)
+    assert "$1.40 billion as of 2014-06-30, 778 times the company's largest annual revenue" in small
+    assert "the float may be real" in small
 
 
 def test_without_a_public_float_growth_uses_size_and_recent_growth() -> None:

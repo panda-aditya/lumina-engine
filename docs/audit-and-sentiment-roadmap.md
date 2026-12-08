@@ -74,21 +74,21 @@ Where it differs from the plan:
 - `jobs/sentiment_data.py` caches the public float and shares outstanding from SEC XBRL frames, SEC's quarterly Form 4 datasets (2009–2026), the FRED regime series from FRED's public CSV, FINRA short interest (from December 2017) and GDELT news tone;
 - the daily ingestion stores the regime series point-in-time beside `DGS10`, and Damodaran's monthly implied ERP.
 
-Channel B, the growth prior, uses the market's own valuation as `S_company`: log(public float ÷ revenue), from the 10-K cover page. It is point-in-time by construction and needs no price history. Each signal family was tested by ablation against the base-rate growth line, rolling origin 2017–2024 across every US filer:
+Channel B, the growth prior, uses the market's own valuation as `S_company`: log(public float ÷ revenue), from the 10-K cover page. It is point-in-time by construction and needs no price history. A float filed with a scaling mistake (above $10 trillion, or above 300 times the company's largest revenue) counts as missing. Each signal family was tested by ablation against the base-rate growth line, rolling origin 2017–2024 across every US filer:
 
 | Signal | Next-year growth MAE, base rate alone → with it | Outcome |
 |---|---|---|
-| Market multiple | 14.18 → 14.00 (8 of 8 years) | `apply` |
-| Insider net purchases (Form 4), on top | 14.00 → 13.98 (6 of 8), counter-intuitive sign | Not used |
-| Credit spread, VIX, yield curve, on top | 14.08, 14.08, 14.02 | `inform` only |
-| Market multiple for the 5-year margin | 7.23 → 7.26 | Not used |
+| Market multiple | 14.17 → 13.98 (8 of 8 years) | `apply` |
+| Insider net purchases (Form 4), on top | 13.98 → 13.95 (6 of 8), counter-intuitive sign | Not used |
+| Credit spread, VIX, yield curve, on top | 14.05, 14.05, 13.99 | `inform` only |
+| Market multiple for the 5-year margin | 7.23 → 7.27 | Not used |
 
 The app's backtest confirmed the market multiple at every horizon:
-- the main universe, 1 year: 13.42 → 13.24; 5 years: 6.04 → 5.85;
-- a fresh 150-company holdout, drawn after the method was fixed: 12.61 → 12.50 and 5.67 → 5.56.
+- the main universe, 1 year: 13.42 → 13.22; 5 years: 6.04 → 5.86;
+- a fresh 150-company holdout, drawn after the method was fixed: 12.61 → 12.48 and 5.67 → 5.55.
 
 Exit criteria:
-- Signals are stored point-in-time, with coverage: 87.6% of reference-class company-years have a public float; 93% have an insider trade.
+- Signals are stored point-in-time, with coverage: 87.0% of reference-class company-years have a usable public float; 93% have an insider trade.
 - Each channel shows an out-of-sample improvement and is applied, or is `inform`-only or unused; each case is documented in [sentiment.md](sentiment.md).
 
 What shipped in the app:
@@ -98,7 +98,7 @@ What shipped in the app:
 
 Where it differs from the plan:
 - **Channel A (regime → ERP) was done after the rest, differently from the plan.** The planned mapping from the credit spread to Damodaran's implied premium tracked it worse (0.54 points of error) than carrying last month's value forward (0.21). What shipped: his latest published premium, moved by the changes in credit spread, 10-year yield and VIX since it was published (0.16 points; better in all 15 years tested). It is applied in `apply` mode and shown beside the constant 5.5% in `inform` mode. At today's premium (3.97%) values rise by 15–35% ([sentiment.md](sentiment.md#d-the-equity-risk-premium)).
-- **Channel C (disagreement → Monte Carlo width) was tested and isn't used.** How unusual the market multiple is, insider trading activity and short interest (FINRA, reached through its API) were each added to the growth-spread fit; none improved it in most years. The free data has no estimate dispersion. Filing tone was set aside: the Loughran–McDonald license doesn't fit an open project, and FinBERT needs every filer-year's 10-K text plus a model host. The bands hold 74–77% at 1–4 years without it.
+- **Channel C (disagreement → Monte Carlo width) was tested and isn't used.** How unusual the market multiple is, insider trading activity and short interest (FINRA, reached through its API) were each added to the growth-spread fit. Only insider activity improved it in most years, by 0.3% (5 of 8 years, the fifth by 0.008 points); it hasn't been through the app's backtest and isn't used. The free data has no estimate dispersion. Filing tone was set aside: the Loughran–McDonald license doesn't fit an open project, and FinBERT needs every filer-year's 10-K text plus a model host. The bands hold 74–77% at 1–4 years without it.
 - **Short interest** (channel B) made growth forecasts worse (better in 1 of 7 years). **News tone** (GDELT) has a download job and a test, but GDELT's rate limit refused nearly every request from the build environment, so it is untested.
 - The panel shows the market multiple's effect in growth points, not as a dollar value bridge.
 - There is no `GET /api/sentiment/{ticker}` history endpoint, and no sentiment-vs-price timeline: both need price history.

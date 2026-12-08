@@ -2,7 +2,7 @@
 
 The [baseline evaluation](evaluation-baseline.md) found that the model's default growth did worse than assuming no growth at all, that its Monte Carlo band was too narrow, and that its generic 15% target margin was far too high for companies that aren't FCF-positive. This change replaces those defaults with **base rates**: what companies like this one actually did next, measured on every US SEC filer since 2009. It is the first part of Phase 4 of the [roadmap](audit-and-sentiment-roadmap.md) (the growth prior and the margin base rate), and the base that later sentiment channels have to improve on.
 
-> **Since then:** the growth line gained a third input, the market multiple (public float ÷ revenue). It cut errors further at every horizon, so the app's default growth now uses it. The figures in this report are for the base rates alone; they are reproduced as the "base rate alone" baseline in [sentiment.md](sentiment.md), which has the current results.
+> **Since then:** the growth line gained a third input, the market multiple (public float ÷ revenue). It cut errors further at every horizon, so the app's default growth now uses it. A float filed with a scaling mistake (above $10 trillion, or above 300 times the company's largest revenue) counts as missing, in the fit and in the app. The figures in this report are for the base rates alone; they are reproduced as the "base rate alone" baseline in [sentiment.md](sentiment.md), which has the current results.
 
 **In short:**
 - **Default growth now beats every simple rule at every horizon.** Its 1-year mean absolute error fell from 15.5 to 13.4 points, against 13.9 for zero growth. The 3-year error fell from 10.7 to 8.3 (zero growth 9.5); the 5-year error from 7.4 to 6.0 (7.9).

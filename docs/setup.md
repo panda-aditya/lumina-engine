@@ -37,7 +37,7 @@ Verify:
 ```powershell
 pytest
 ```
-Expect `270 passed`. The tests use recorded SEC filings, so they need no network or keys. CI also runs `ruff check .`, `ruff format --check .` and `mypy .`.
+Expect `278 passed`. The tests use recorded SEC filings, so they need no network or keys. CI also runs `ruff check .`, `ruff format --check .` and `mypy .`.
 
 Fill the data store (optional: the API also fetches any data it doesn't have on first use):
 ```powershell

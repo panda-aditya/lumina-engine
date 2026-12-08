@@ -36,7 +36,7 @@ flowchart LR
 6. **Company defaults** (`valuation_service.model_defaults`, from `valuation_engine.py` and `base_rates.py`):
    - free cash flow = operating cash flow − capex − SBC; the current margin is revenue-weighted over the last 3 fiscal years;
    - the growth anchor (the company's recent growth) is the recency-weighted average of YoY growth, each older year getting half the weight of the next;
-   - near-term growth defaults to the base rate: the median next-year growth of companies of the same size and growth anchor, and, in `apply` mode with a public float, the same market multiple (log of float ÷ revenue); both versions are reported in `market_signals`;
+   - near-term growth defaults to the base rate: the median next-year growth of companies of the same size and growth anchor, and, in `apply` mode with a public float, the same market multiple (log of float ÷ revenue); both versions are reported in `market_signals`. A float above $10 trillion, or above 300 times the largest revenue in the history, is taken as a scaling mistake in the filing (`base_rates.believable_float`): it isn't used, and a data note says why;
    - the target margin defaults to the current margin, or, for a company that isn't FCF-positive, to the median margin five years later of companies of its size and margin;
    - the forecast is 5, 7 or 10 years depending on the growth anchor.
 7. **Discount rate** (`financial_models.py`, `erp.py`). CAPM cost of equity: FRED risk-free rate, Alpha Vantage beta clipped to [0.3, 3.0], and the equity risk premium. In `apply` mode the premium is Damodaran's latest published implied premium for the S&P 500, moved by the changes in credit spread, 10-year yield and VIX since it was published (`erp_nowcast.json`), within 2–9%; in `inform` mode, or with no premium stored (or one more than 100 days old), it is 5.5%. Pre-tax cost of debt = risk-free rate + 1.5%; debt weight = debt / (debt + market cap), capped at 60%.
@@ -99,7 +99,7 @@ Three more modules test signals across every US filer rather than the universe:
 ## Base rates
 
 `jobs/base_rates.py` downloads SEC XBRL frames (each filer's annual revenue and cash flows since 2009) and fits `base_rates.json`. That file holds one table per as-of fiscal year, each fitted only on outcomes known by then. Each table holds, by size bucket:
-- a median line for next year's growth against the growth anchor, and a second with the market multiple added (from the `dei:EntityPublicFloat` frames);
+- a median line for next year's growth against the growth anchor, and a second with the market multiple added (from the `dei:EntityPublicFloat` frames, by the app's rule for floats filed with a scaling mistake, checked against the history up to each origin);
 - a median line for the margin five years later against today's;
 - the spread of each.
 

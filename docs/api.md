@@ -98,7 +98,7 @@ Server-side keys, when configured, are used first. CORS allows the header for `F
 
 ### Response body
 
-Example: Datadog from its recorded SEC filings (public float from its FY2025 10-K), with a synthetic $140 price and 1.10 beta, and the regime readings of 3–4 December 2026, from a store that doesn't yet hold Damodaran's implied premium, so the fixed 5.5% applies (abridged where marked). In `apply` mode with the premium published on 1 December 2026 (3.97%, nowcast 3.94% on 3 December), WACC would be 8.46% and the value $26.63.
+Example: Datadog from its recorded SEC filings (public float from its FY2025 10-K), with a synthetic $140 price and 1.10 beta, and the regime readings of 3–4 December 2026, from a store that doesn't yet hold Damodaran's implied premium, so the fixed 5.5% applies (abridged where marked). In `apply` mode with the premium published on 1 December 2026 (3.97%, nowcast 3.94% on 3 December), WACC would be 8.46% and the value $26.77.
 
 ```json
 {
@@ -111,14 +111,14 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
     "market_data_reason": null, "financials_reason": null
   },
   "assumptions": {
-    "near_term_growth": 0.1434, "near_term_growth_source": "base_rate",
+    "near_term_growth": 0.1457, "near_term_growth_source": "base_rate",
     "target_fcf_margin": 0.05875, "target_fcf_margin_source": "current",
     "terminal_growth": 0.025,
     "projection_years": 10, "projection_years_source": "adaptive",
     "treat_sbc_as_expense": true, "n_trials": 5000
   },
   "company_defaults": {
-    "near_term_growth": 0.1434, "target_fcf_margin": 0.05875,
+    "near_term_growth": 0.1457, "target_fcf_margin": 0.05875,
     "target_fcf_margin_source": "current", "projection_years": 10
   },
   "wacc": {
@@ -132,14 +132,14 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
     "growth_anchor": 0.3041, "growth_volatility": 0.2,
     "current_fcf_margin": 0.05875, "fcf_basis": "cfo_capex_sbc", "rule_of_40": 33.55
   },
-  "base_case_value_per_share": 23.15,
-  "implied_margin_of_safety": -0.835,
+  "base_case_value_per_share": 23.25,
+  "implied_margin_of_safety": -0.834,
   "fan_chart": [
-    { "percentile": "P10", "value_per_share": 11.85 },
-    { "percentile": "P25", "value_per_share": 14.51 },
-    { "percentile": "P50", "value_per_share": 20.72 },
-    { "percentile": "P75", "value_per_share": 32.91 },
-    { "percentile": "P90", "value_per_share": 53.70 }
+    { "percentile": "P10", "value_per_share": 11.84 },
+    { "percentile": "P25", "value_per_share": 14.53 },
+    { "percentile": "P50", "value_per_share": 20.81 },
+    { "percentile": "P75", "value_per_share": 33.11 },
+    { "percentile": "P90", "value_per_share": 54.07 }
   ],
   "monte_carlo": {
     "n_trials": 5000, "n_valid": 5000,
@@ -147,21 +147,21 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
   },
   "pipeline": {
     "base_revenue": 3427158000, "base_fiscal_year": 2025,
-    "final_year_revenue": 7645885236, "starting_fcf_margin": 0.05875,
-    "final_year_fcf": 449170908, "projection_years": 10,
-    "pv_fcf": 2140778421, "terminal_value": 6023029529, "pv_terminal": 2291958122,
-    "terminal_value_share": 0.517, "enterprise_value": 4432736543,
+    "final_year_revenue": 7725136591, "starting_fcf_margin": 0.05875,
+    "final_year_fcf": 453826667, "projection_years": 10,
+    "pv_fcf": 2156625646, "terminal_value": 6085459612, "pv_terminal": 2315714794,
+    "terminal_value_share": 0.518, "enterprise_value": 4472340440,
     "cash_and_investments": 5233587000, "total_debt": 986595000, "minority_interest": 0.0,
-    "balance_sheet_as_of": "2026-09-30", "equity_value": 8679728543,
+    "balance_sheet_as_of": "2026-09-30", "equity_value": 8719332440,
     "diluted_shares": 375014000, "shares_source": "sec_diluted", "shares_as_of": "2026-09-30"
   },
   "cross_check": {
-    "gordon_growth_value_per_share": 23.15,
-    "exit_multiple_value_per_share": 63.58, "exit_multiple_assumed": 6.0,
+    "gordon_growth_value_per_share": 23.25,
+    "exit_multiple_value_per_share": 64.11, "exit_multiple_assumed": 6.0,
     "current_market_enterprise_value": 48254968000,
     "current_market_ev_revenue_multiple": 14.08
   },
-  "market_expectations": { "implied_near_term_growth": 0.8398, "implied_target_margin": 0.8089 },
+  "market_expectations": { "implied_near_term_growth": 0.8398, "implied_target_margin": 0.8009 },
   "historical_financials": {
     "fiscal_years": [2024, 2025], "period_ends": ["2024-12-31", "2025-12-31"],
     "revenue": [2684275000, 3427158000], "operating_income": [54284000, -44373000],
@@ -171,20 +171,20 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
   "trajectory": [
     { "year_label": "2020", "revenue": 603466000, "free_cash_flow": 8834000, "is_projected": false },
     "…",
-    { "year_label": "2035E", "revenue": 7645885236, "free_cash_flow": 449170908, "is_projected": true }
+    { "year_label": "2035E", "revenue": 7725136591, "free_cash_flow": 453826667, "is_projected": true }
   ],
   "sensitivity_grid": [
-    { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 25.44 },
+    { "wacc": 0.08144, "terminal_growth": 0.015, "value_per_share": 25.57 },
     "… up to 25 cells"
   ],
   "sensitivities": {
-    "near_term_growth": 46.0, "target_fcf_margin": 155.8, "terminal_growth": 124.0,
-    "equity_risk_premium": -173.4
+    "near_term_growth": 46.4, "target_fcf_margin": 157.3, "terminal_growth": 125.2,
+    "equity_risk_premium": -175.2
   },
   "market_signals": {
-    "mode": "apply", "applied": true,
+    "mode": "apply", "applied": true, "float_ignored": false,
     "public_float": 43000000000, "public_float_as_of": "2025-06-30", "float_to_revenue": 12.547,
-    "growth_without_market": 0.11, "growth_with_market": 0.1434,
+    "growth_without_market": 0.11, "growth_with_market": 0.1457,
     "equity_risk_premium": {
       "constant": 0.055, "published": null, "published_as_of": null,
       "nowcast": null, "as_of": null, "applied": false
@@ -216,11 +216,12 @@ Example: Datadog from its recorded SEC filings (public float from its FY2025 10-
 - **`market_signals`** is what the market says, next to what the filings say ([sentiment.md](sentiment.md)):
   - `public_float` is the market value of non-affiliates' shares, from the latest 10-K's cover page, as of `public_float_as_of`. It's `null` when the 10-K doesn't report one, or it is more than 400 days older than the latest fiscal year end.
   - `float_to_revenue` is that float ÷ the latest annual revenue.
-  - `growth_without_market` is the base-rate growth from size and recent growth alone; `growth_with_market` adds the market multiple (`null` without a float).
-  - `applied` is true when the multiple set the default, that is, in `apply` mode with a float. Whether it set the growth used also depends on `assumptions.near_term_growth_source` being `base_rate`.
+  - `growth_without_market` is the base-rate growth from size and recent growth alone; `growth_with_market` adds the market multiple (`null` without a float, or when the float isn't used).
+  - `float_ignored` is true when the 10-K's float isn't used: it is more than 300 times the largest annual revenue in `historical_financials`, or more than $10 trillion. That is almost always a value filed a thousand or a million times too large (Mister Car Wash reported $1.38 trillion in 2021, on $758M of revenue); a company with little revenue, such as an early-stage biotech, can also have a real float that high. `public_float` and `float_to_revenue` still show the value as filed, and `data_warnings` says why it was set aside.
+  - `applied` is true when the multiple set the default, that is, in `apply` mode with a float that is used. Whether it set the growth used also depends on `assumptions.near_term_growth_source` being `base_rate`.
   - `equity_risk_premium`: `published` is Damodaran's latest implied premium for the S&P 500 (dated `published_as_of`, the first of a month); `nowcast` moves it by the changes in credit spread, 10-year yield and VIX since then (to `as_of`, the latest of those readings); `constant` is the fixed 5.5%. `applied` is true when the nowcast is the premium in `wacc.equity_risk_premium` (`apply` mode). `published` and `nowcast` are `null` when no premium is stored or the latest is more than 100 days old; then the constant is used. For example, in `apply` mode on 6 December 2026: `{"constant": 0.055, "published": 0.0397, "published_as_of": "2026-12-01", "nowcast": 0.03938, "as_of": "2026-12-03", "applied": true}`.
   - `regime` holds credit spread, VIX and yield curve: the latest value, its percentile among daily values since 2009, and a reading. The reading is "tight", "calm" or "flat or inverted" below the 20th percentile, "wide", "fearful" or "steep" above the 80th, and "inverted" for a negative yield curve. These readings are context only: they made forecasts worse in testing, so they never change the valuation. The list is empty when the store has no regime data.
-- **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, a base-rate margin default, or a price that couldn't be refreshed (the stored price is used, and its date given).
+- **`data_warnings`**: caveats found in the data, e.g. a truncated revenue history, a likely stock split, a clipped beta, a base-rate margin default, a public float set aside as a likely scaling mistake, or a price that couldn't be refreshed (the stored price is used, and its date given).
 
 ### Errors
 

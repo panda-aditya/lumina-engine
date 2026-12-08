@@ -1,61 +1,155 @@
 {
- "description": "Rolling-origin tests of short interest, news tone and disagreement measures. Written by python -m evaluation.signals.",
+ "description": "Rolling-origin tests of the market multiple, short interest, news tone and disagreement measures. Written by python -m evaluation.signals.",
  "rows_with_inputs": {
-  "multiple": 32636,
-  "short_dtc": 13534,
-  "short_change": 11775,
+  "multiple": 32437,
+  "short_dtc": 13423,
+  "short_change": 11672,
   "news_tone": 0,
-  "insider_activity": 32636
+  "insider_activity": 32437
  },
  "news_companies": 0,
+ "market_multiple": {
+  "growth": {
+   "inputs": [
+    "multiple"
+   ],
+   "observations": 17874,
+   "coverage": 0.8703,
+   "pooled_mae_pp": {
+    "base": 14.169,
+    "candidate": 13.977
+   },
+   "years_better": "8 of 8",
+   "passes": true,
+   "by_year": {
+    "2017": {
+     "companies": 2231,
+     "base": 12.1,
+     "candidate": 12.03
+    },
+    "2018": {
+     "companies": 2214,
+     "base": 11.49,
+     "candidate": 11.34
+    },
+    "2019": {
+     "companies": 2224,
+     "base": 17.66,
+     "candidate": 17.51
+    },
+    "2020": {
+     "companies": 2127,
+     "base": 20.35,
+     "candidate": 20.25
+    },
+    "2021": {
+     "companies": 2282,
+     "base": 16.99,
+     "candidate": 16.85
+    },
+    "2022": {
+     "companies": 2311,
+     "base": 13.94,
+     "candidate": 13.58
+    },
+    "2023": {
+     "companies": 2269,
+     "base": 10.82,
+     "candidate": 10.59
+    },
+    "2024": {
+     "companies": 2216,
+     "base": 10.25,
+     "candidate": 9.93
+    }
+   }
+  },
+  "fcf_margin_5y": {
+   "inputs": [
+    "multiple"
+   ],
+   "observations": 6246,
+   "not_fcf_positive": 1378,
+   "pooled_mae_pp": {
+    "base": 7.233,
+    "candidate": 7.267,
+    "base_negative": 11.577,
+    "candidate_negative": 11.746
+   },
+   "years_better": "1 of 4",
+   "passes": false,
+   "by_year": {
+    "2017": {
+     "companies": 1596,
+     "base": 7.66,
+     "candidate": 7.65
+    },
+    "2018": {
+     "companies": 1560,
+     "base": 7.28,
+     "candidate": 7.35
+    },
+    "2019": {
+     "companies": 1546,
+     "base": 6.87,
+     "candidate": 6.92
+    },
+    "2020": {
+     "companies": 1544,
+     "base": 7.11,
+     "candidate": 7.13
+    }
+   }
+  }
+ },
  "growth": {
   "short_interest": {
    "inputs": [
     "short_dtc"
    ],
-   "observations": 12190,
+   "observations": 12085,
    "lines": "one per size bucket",
    "pooled_mae_pp": {
-    "base": 13.925,
-    "candidate": 13.938
+    "base": 13.878,
+    "candidate": 13.898
    },
    "years_better": "1 of 7",
    "passes": false,
    "by_year": {
     "2018": {
-     "companies": 1448,
-     "base": 11.07,
-     "candidate": 11.11
+     "companies": 1441,
+     "base": 11.04,
+     "candidate": 11.07
     },
     "2019": {
-     "companies": 1519,
-     "base": 16.78,
-     "candidate": 16.79
+     "companies": 1511,
+     "base": 16.75,
+     "candidate": 16.77
     },
     "2020": {
-     "companies": 1542,
-     "base": 20.63,
-     "candidate": 20.63
+     "companies": 1533,
+     "base": 20.56,
+     "candidate": 20.6
     },
     "2021": {
-     "companies": 1760,
-     "base": 16.1,
-     "candidate": 16.03
+     "companies": 1744,
+     "base": 16.06,
+     "candidate": 15.97
     },
     "2022": {
-     "companies": 1897,
-     "base": 13.87,
-     "candidate": 13.96
+     "companies": 1872,
+     "base": 13.8,
+     "candidate": 13.9
     },
     "2023": {
-     "companies": 1972,
-     "base": 10.92,
-     "candidate": 10.94
+     "companies": 1952,
+     "base": 10.84,
+     "candidate": 10.86
     },
     "2024": {
-     "companies": 2052,
-     "base": 9.87,
-     "candidate": 9.87
+     "companies": 2032,
+     "base": 9.83,
+     "candidate": 9.83
     }
    }
   },
@@ -63,44 +157,44 @@
    "inputs": [
     "short_change"
    ],
-   "observations": 10402,
+   "observations": 10308,
    "lines": "one per size bucket",
    "pooled_mae_pp": {
-    "base": 14.221,
-    "candidate": 14.209
+    "base": 14.178,
+    "candidate": 14.164
    },
    "years_better": "3 of 6",
    "passes": false,
    "by_year": {
     "2019": {
-     "companies": 1472,
-     "base": 15.96,
-     "candidate": 16.0
+     "companies": 1464,
+     "base": 15.93,
+     "candidate": 15.97
     },
     "2020": {
-     "companies": 1491,
+     "companies": 1482,
      "base": 21.96,
-     "candidate": 21.72
+     "candidate": 21.69
     },
     "2021": {
-     "companies": 1647,
-     "base": 15.98,
-     "candidate": 16.06
+     "companies": 1633,
+     "base": 15.93,
+     "candidate": 16.01
     },
     "2022": {
-     "companies": 1852,
-     "base": 13.62,
-     "candidate": 13.58
+     "companies": 1829,
+     "base": 13.54,
+     "candidate": 13.52
     },
     "2023": {
-     "companies": 1932,
-     "base": 10.71,
-     "candidate": 10.68
+     "companies": 1912,
+     "base": 10.62,
+     "candidate": 10.59
     },
     "2024": {
-     "companies": 2008,
-     "base": 9.7,
-     "candidate": 9.76
+     "companies": 1988,
+     "base": 9.65,
+     "candidate": 9.73
     }
    }
   }
@@ -110,57 +204,57 @@
    "inputs": [
     "multiple"
    ],
-   "observations": 18021,
+   "observations": 17874,
    "pooled_pinball_pp": {
-    "base": 4.8553,
-    "candidate": 4.8586
+    "base": 4.8509,
+    "candidate": 4.854
    },
    "coverage": {
     "base": 0.77,
     "candidate": 0.77
    },
-   "years_better": "2 of 8",
+   "years_better": "0 of 8",
    "passes": false,
    "by_year": {
     "2017": {
-     "companies": 2238,
-     "base": 4.125,
-     "candidate": 4.129
+     "companies": 2231,
+     "base": 4.132,
+     "candidate": 4.133
     },
     "2018": {
-     "companies": 2228,
-     "base": 3.823,
-     "candidate": 3.825
+     "companies": 2214,
+     "base": 3.81,
+     "candidate": 3.81
     },
     "2019": {
-     "companies": 2235,
-     "base": 6.378,
-     "candidate": 6.377
+     "companies": 2224,
+     "base": 6.341,
+     "candidate": 6.342
     },
     "2020": {
-     "companies": 2139,
-     "base": 7.153,
-     "candidate": 7.151
+     "companies": 2127,
+     "base": 7.16,
+     "candidate": 7.161
     },
     "2021": {
-     "companies": 2307,
-     "base": 5.409,
-     "candidate": 5.415
+     "companies": 2282,
+     "base": 5.414,
+     "candidate": 5.419
     },
     "2022": {
-     "companies": 2343,
-     "base": 4.201,
-     "candidate": 4.206
+     "companies": 2311,
+     "base": 4.216,
+     "candidate": 4.222
     },
     "2023": {
-     "companies": 2293,
-     "base": 3.977,
-     "candidate": 3.98
+     "companies": 2269,
+     "base": 3.946,
+     "candidate": 3.951
     },
     "2024": {
-     "companies": 2238,
-     "base": 3.909,
-     "candidate": 3.919
+     "companies": 2216,
+     "base": 3.911,
+     "candidate": 3.917
     }
    }
   },
@@ -168,57 +262,57 @@
    "inputs": [
     "insider_activity"
    ],
-   "observations": 18021,
+   "observations": 17874,
    "pooled_pinball_pp": {
-    "base": 4.8553,
-    "candidate": 4.8398
+    "base": 4.8509,
+    "candidate": 4.835
    },
    "coverage": {
     "base": 0.77,
     "candidate": 0.772
    },
-   "years_better": "4 of 8",
-   "passes": false,
+   "years_better": "5 of 8",
+   "passes": true,
    "by_year": {
     "2017": {
-     "companies": 2238,
-     "base": 4.125,
-     "candidate": 4.102
+     "companies": 2231,
+     "base": 4.132,
+     "candidate": 4.108
     },
     "2018": {
-     "companies": 2228,
-     "base": 3.823,
-     "candidate": 3.811
+     "companies": 2214,
+     "base": 3.81,
+     "candidate": 3.797
     },
     "2019": {
-     "companies": 2235,
-     "base": 6.378,
-     "candidate": 6.284
+     "companies": 2224,
+     "base": 6.341,
+     "candidate": 6.252
     },
     "2020": {
-     "companies": 2139,
-     "base": 7.153,
-     "candidate": 7.153
+     "companies": 2127,
+     "base": 7.16,
+     "candidate": 7.152
     },
     "2021": {
-     "companies": 2307,
-     "base": 5.409,
-     "candidate": 5.347
+     "companies": 2282,
+     "base": 5.414,
+     "candidate": 5.353
     },
     "2022": {
-     "companies": 2343,
-     "base": 4.201,
-     "candidate": 4.245
+     "companies": 2311,
+     "base": 4.216,
+     "candidate": 4.258
     },
     "2023": {
-     "companies": 2293,
-     "base": 3.977,
-     "candidate": 3.988
+     "companies": 2269,
+     "base": 3.946,
+     "candidate": 3.959
     },
     "2024": {
-     "companies": 2238,
-     "base": 3.909,
-     "candidate": 3.92
+     "companies": 2216,
+     "base": 3.911,
+     "candidate": 3.923
     }
    }
   },
@@ -226,52 +320,52 @@
    "inputs": [
     "short_dtc"
    ],
-   "observations": 12190,
+   "observations": 12085,
    "pooled_pinball_pp": {
-    "base": 4.8283,
-    "candidate": 4.8285
+    "base": 4.8157,
+    "candidate": 4.8173
    },
    "coverage": {
-    "base": 0.795,
-    "candidate": 0.795
+    "base": 0.796,
+    "candidate": 0.796
    },
-   "years_better": "2 of 7",
+   "years_better": "3 of 7",
    "passes": false,
    "by_year": {
     "2018": {
-     "companies": 1448,
-     "base": 3.581,
-     "candidate": 3.582
+     "companies": 1441,
+     "base": 3.556,
+     "candidate": 3.557
     },
     "2019": {
-     "companies": 1519,
-     "base": 6.243,
-     "candidate": 6.25
+     "companies": 1511,
+     "base": 6.22,
+     "candidate": 6.217
     },
     "2020": {
-     "companies": 1542,
-     "base": 7.011,
-     "candidate": 7.009
+     "companies": 1533,
+     "base": 6.983,
+     "candidate": 6.988
     },
     "2021": {
-     "companies": 1760,
-     "base": 5.076,
-     "candidate": 5.077
+     "companies": 1744,
+     "base": 5.072,
+     "candidate": 5.071
     },
     "2022": {
-     "companies": 1897,
-     "base": 4.365,
-     "candidate": 4.369
+     "companies": 1872,
+     "base": 4.379,
+     "candidate": 4.381
     },
     "2023": {
-     "companies": 1972,
-     "base": 4.171,
-     "candidate": 4.162
+     "companies": 1952,
+     "base": 4.139,
+     "candidate": 4.133
     },
     "2024": {
-     "companies": 2052,
-     "base": 3.869,
-     "candidate": 3.871
+     "companies": 2032,
+     "base": 3.861,
+     "candidate": 3.875
     }
    }
   }

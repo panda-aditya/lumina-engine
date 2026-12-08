@@ -5,7 +5,10 @@
  *
  * - The market multiple: public float / revenue from the latest 10-K. It
  *   passed an out-of-sample test, so in "apply" mode it moves the default
- *   near-term growth; the panel shows the growth with and without it.
+ *   near-term growth; the panel shows the growth with and without it. A
+ *   float over 300x the company's largest revenue, or over $10 trillion
+ *   (most often a scaling mistake in the filing), isn't used
+ *   (`float_ignored`).
  * - The equity risk premium: Damodaran's market-implied premium, nowcast
  *   to today. In "apply" mode it replaces the fixed 5.5% in the discount
  *   rate.
@@ -86,7 +89,10 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
           <div className="mt-1 text-[11px] text-muted">
             {signals.public_float === null
               ? "No public float in the latest 10-K, so growth uses size and recent growth only."
-              : `Public float ${formatCompactCurrency(signals.public_float)} on ${signals.public_float_as_of} (latest 10-K)`}
+              : signals.float_ignored
+                ? `Public float ${formatCompactCurrency(signals.public_float)} on ${signals.public_float_as_of} ` +
+                  "(latest 10-K) isn't used: too large to tell from a scaling mistake in the filing (see the data notes)."
+                : `Public float ${formatCompactCurrency(signals.public_float)} on ${signals.public_float_as_of} (latest 10-K)`}
           </div>
         </div>
         <div className="rounded-xl border border-border bg-canvas p-4">

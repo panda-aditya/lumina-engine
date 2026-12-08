@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from base_rates import BaseRateTable, load_base_rates, market_multiple
+from base_rates import FLOAT_CEILING, MIN_REVENUE, BaseRateTable, load_base_rates, market_multiple
 from demo_data import demo_financial_history, demo_market_snapshot
 from erp import ErpEstimate
 from financial_models import (
@@ -107,8 +107,12 @@ class ModelDefaults:
     """The base-rate growth from size and recent growth alone."""
     growth_with_market: float | None = None
     """The base-rate growth also conditioned on the market multiple (None
-    without a public float)."""
+    without a believable public float)."""
     market_applied: bool = False
+    float_ignored: bool = False
+    """A public float was reported but isn't believable
+    (`base_rates.believable_float`: most likely a scaling mistake), so the
+    market multiple isn't used."""
 
 
 def model_defaults(
@@ -119,10 +123,13 @@ def model_defaults(
     sentiment_mode: str = "apply",
 ) -> ModelDefaults:
     """`public_float`: from the latest 10-K. With `sentiment_mode`
-    "apply", the market multiple it implies sets the near-term growth."""
+    "apply", the market multiple it implies sets the near-term growth. A
+    float more than MAX_FLOAT_TO_REVENUE times the largest revenue in
+    `revenue` (or above FLOAT_CEILING) is taken as a scaling mistake and
+    not used."""
     anchor = compute_growth_anchor(revenue)
     size = revenue[-1]
-    multiple = market_multiple(public_float, size)
+    multiple = market_multiple(public_float, size, max(revenue))
     without_market = table.expected_growth(anchor, size)
     with_market = (
         table.expected_growth(anchor, size, multiple)
@@ -145,7 +152,41 @@ def model_defaults(
         growth_without_market=without_market,
         growth_with_market=with_market,
         market_applied=applied,
+        float_ignored=public_float is not None and public_float > 0 and size > 0 and multiple is None,
     )
+
+
+def ignored_float_note(public_float: float, as_of: str | None, largest_revenue: float) -> str:
+    """The data note for a public float `model_defaults` didn't believe.
+    Among companies with at least MIN_REVENUE of revenue, such a float is a
+    scaling mistake; a company with less can have a real one."""
+    dated = f" as of {as_of}" if as_of else ""
+    if public_float > FLOAT_CEILING:
+        why = f"more than ${FLOAT_CEILING / 1e12:,.0f} trillion"
+    else:
+        why = f"{public_float / largest_revenue:,.0f} times the company's largest annual revenue"
+    if public_float <= FLOAT_CEILING and largest_revenue < MIN_REVENUE:
+        cause = (
+            "With so little revenue the float may be real, but a multiple that high can't be told apart from a "
+            "scaling mistake in the filing (a value reported a thousand or a million times too large)"
+        )
+    else:
+        cause = (
+            "That is most likely a scaling mistake in the filing (a value reported a thousand or a million times "
+            "too large)"
+        )
+    return (
+        f"The latest 10-K reports a public float of {_usd(public_float)}{dated}, {why}. {cause}, so the market "
+        "multiple isn't used: default near-term growth comes from size and recent growth only."
+    )
+
+
+def _usd(value: float) -> str:
+    if value >= 1e12:
+        return f"${value / 1e12:,.2f} trillion"
+    if value >= 1e9:
+        return f"${value / 1e9:,.2f} billion"
+    return f"${value / 1e6:,.0f} million"
 
 
 def market_signals(
@@ -182,6 +223,7 @@ def market_signals(
         growth_without_market=defaults.growth_without_market,
         growth_with_market=defaults.growth_with_market,
         applied=defaults.market_applied,
+        float_ignored=defaults.float_ignored,
         equity_risk_premium=EquityRiskPremium(
             constant=DEFAULT_EQUITY_RISK_PREMIUM,
             published=erp.published if erp else None,
@@ -324,6 +366,8 @@ def build_valuation(
             f"{defaults.target_margin:.1%}: the median five years later for companies of its size and margin. "
             "Set it explicitly to reflect your view."
         )
+    if defaults.float_ignored and financials.public_float is not None:
+        warnings.append(ignored_float_note(financials.public_float, financials.public_float_as_of, max(revenue)))
     if profile.basis == "nopat_proxy":
         warnings.append("Cash flows aren't reported; free cash flow is approximated by after-tax operating income.")
 

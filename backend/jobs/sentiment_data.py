@@ -54,6 +54,7 @@ from typing import Any
 import numpy as np
 import requests
 
+from base_rates import believable_float
 from providers.base import NOT_FOUND, ProviderError
 
 logger = logging.getLogger("jobs.sentiment_data")
@@ -67,10 +68,6 @@ NEWS_COMPANIES_PATH = BACKEND_DIR / "evaluation" / "news_companies.json"
 """The companies news tone is fetched for, committed so that a run needs no
 SEC frames: CIK -> name, largest public float first."""
 NEWS_LIST_SIZE = 600
-FLOAT_CEILING = 1e13
-"""No company has had a public float of ten trillion dollars."""
-MAX_FLOAT_TO_REVENUE = 300.0
-"""Above this many times its largest revenue, a reported float is taken as a scaling mistake."""
 
 FIRST_YEAR = 2009
 FLOAT_TAG = "EntityPublicFloat"
@@ -481,9 +478,9 @@ def news_companies(frames_dir: Path, limit: int) -> dict[str, str]:
 
     Many filers report their float a thousand or a million times too large,
     some for years running, so each company is ranked on the median of the
-    floats that are believable: at most `FLOAT_CEILING` and at most
-    `MAX_FLOAT_TO_REVENUE` times the largest annual revenue it has reported.
-    A company with no revenue on file is left out."""
+    floats that are believable (`base_rates.believable_float`: at most
+    $10 trillion and at most 300 times the largest annual revenue it has
+    reported). A company with no revenue on file is left out."""
     names: dict[str, str] = {}
     revenue: dict[str, float] = {}
     for path in sorted(frames_dir.glob("Revenue*_CY20*.json.gz")):
@@ -498,8 +495,7 @@ def news_companies(frames_dir: Path, limit: int) -> dict[str, str]:
                     continue
     size: dict[str, float] = {}
     for cik, rows in load_public_float(frames_dir).items():
-        cap = min(FLOAT_CEILING, MAX_FLOAT_TO_REVENUE * revenue.get(cik, 0.0))
-        believable = [v for d, v, _ in rows if d >= "2016-06-01" and v <= cap]
+        believable = [v for d, v, _ in rows if d >= "2016-06-01" and believable_float(v, revenue.get(cik, 0.0))]
         if believable and cik in names:
             size[cik] = float(np.median(believable))
     ranked = sorted(size, key=lambda c: -size[c])

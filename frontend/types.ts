@@ -197,6 +197,9 @@ export interface MarketSignals {
   growth_without_market: number;
   growth_with_market: number | null;
   applied: boolean;
+  /** The filed float isn't used: over 300x the largest revenue (or over $10 trillion), most often a
+   * scaling mistake in the filing. Absent from snapshots published before it existed. */
+  float_ignored?: boolean;
   equity_risk_premium: EquityRiskPremium;
   /** Context only: these didn't improve forecasts, so they change nothing. */
   regime: RegimeReading[];

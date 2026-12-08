@@ -24,7 +24,10 @@ growth also depends on how the market valued it (public float / revenue,
 growth error in every year tested (docs/sentiment.md), so the tables carry
 a second growth line per size bucket with the multiple as an input. Its
 5-year margin and the market-regime series (credit spread, VIX, yield
-curve) did not help and aren't used.
+curve) did not help and aren't used. Many filers report the float a
+thousand or a million times too large, so a float above $10 trillion, or
+above 300 times the company's largest revenue (`believable_float`),
+counts as no float at all, in the fit and in the app.
 
 Each prediction is a median (half of similar companies did better, half
 worse). Each spread is a standard deviation: the 80th percentile of the
@@ -47,12 +50,20 @@ BASE_RATES_PATH = Path(__file__).resolve().parent / "base_rates.json"
 # Revenue boundaries of the size buckets ($250M, $1B, $10B): each bucket
 # has its own growth and margin lines.
 SIZE_EDGES = (2.5e8, 1e9, 1e10)
+MIN_REVENUE = 1e8
+"""The reference class: company-years with at least this much revenue (and a
+US business address, `jobs/base_rates.py`)."""
 # The standard normal's 90th percentile: P10-P90 is +/- this many standard
 # deviations around the median.
 Z80 = 1.2815515655446004
 # The market multiple (log of public float / revenue) is clipped to about
 # 0.05x - 55x revenue, so a tiny float or tiny revenue can't dominate.
 MULTIPLE_CLIP = (-3.0, 4.0)
+FLOAT_CEILING = 1e13
+"""No company has had a public float of ten trillion dollars."""
+MAX_FLOAT_TO_REVENUE = 300.0
+"""Above this many times the company's largest annual revenue, a reported
+public float is taken as a scaling mistake."""
 # Floors on the spreads, so no company gets a near-certain draw.
 MIN_GROWTH_SD = 0.02
 MIN_MARGIN_SD = 0.01
@@ -68,10 +79,29 @@ def log_size(revenue: float) -> float:
     return min(max(math.log10(max(revenue, 1.0) / 1e9), -1.0), 2.0)
 
 
-def market_multiple(public_float: float | None, revenue: float) -> float | None:
-    """log(public float / revenue), clipped to MULTIPLE_CLIP; None without
-    a public float."""
+def believable_float(public_float: float, largest_revenue: float) -> bool:
+    """Whether a reported public float can be a valuation rather than a
+    scaling mistake. Many filers report the float a thousand or a million
+    times too large, some for years running, so a float above
+    FLOAT_CEILING, or above MAX_FLOAT_TO_REVENUE times the largest annual
+    revenue the company has reported, is not believed.
+
+    It is checked against the largest revenue, not this year's, so a company
+    whose revenue fell keeps its float. In the reference class every float
+    this rejects is a scaling mistake (docs/sentiment.md). A company with
+    little revenue (an early-stage biotech) can have a real float this far
+    above its revenue, which the rule can't tell apart."""
+    return public_float <= min(FLOAT_CEILING, MAX_FLOAT_TO_REVENUE * largest_revenue)
+
+
+def market_multiple(public_float: float | None, revenue: float, largest_revenue: float | None = None) -> float | None:
+    """log(public float / revenue), clipped to MULTIPLE_CLIP. None without a
+    public float, or with one that isn't believable (`believable_float`,
+    against `largest_revenue`: the largest annual revenue in the company's
+    history, `revenue` if not given)."""
     if not public_float or public_float <= 0 or revenue <= 0:
+        return None
+    if not believable_float(public_float, max(revenue, largest_revenue or 0.0)):
         return None
     return min(max(math.log(public_float / revenue), MULTIPLE_CLIP[0]), MULTIPLE_CLIP[1])
 

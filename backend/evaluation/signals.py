@@ -1,9 +1,14 @@
 """
 evaluation/signals.py
 
-Rolling-origin tests of the market signals added after Phase 4 (see
-docs/sentiment.md):
+Rolling-origin tests of the market signals (see docs/sentiment.md):
 
+- **Market multiple** (log of public float / revenue, as
+  `base_rates.market_multiple` measures it: floats that are most likely
+  scaling mistakes are left out). For next-year growth: the app's two
+  growth lines as of each year T, from size and recent growth alone and
+  with the multiple, on the companies with a multiple. For the 5-year FCF
+  margin: the base-rate margin line with and without the multiple.
 - **Short interest** (FINRA, settlements from December 2017): days to
   cover (shares sold short / average daily volume) at the fiscal year end,
   and its change over the year.
@@ -44,11 +49,13 @@ from typing import Any
 
 import numpy as np
 
-from base_rates import SIZE_EDGES, growth_scale_features, size_bucket
+from base_rates import SIZE_EDGES, growth_scale_features, margin_line_features, size_bucket
 from jobs.base_rates import (
     FRAMES_DIR,
     MIN_BUCKET_OBSERVATIONS,
     Observation,
+    _fit_lines,
+    _fit_market_lines,
     attach_multiples,
     build_panel,
     load_frames,
@@ -177,6 +184,102 @@ def build_rows(
             row.features["insider_activity"] = insider_activity_at(insider.get(cik, {}), o.end)
         rows.append(row)
     return rows
+
+
+# --- The market multiple ----------------------------------------------------------------------
+
+
+def compare_market_growth(growth: Sequence[Observation], years: Sequence[int]) -> dict[str, Any]:
+    """Mean absolute error (points) of next-year growth from the app's two
+    lines as of each year T (`jobs.base_rates.fit_table`): size and recent
+    growth alone, fitted on every observation, and with the market
+    multiple, fitted on those with one. Scored on fiscal year T -> T+1 for
+    the companies with a multiple."""
+    by_year: dict[str, dict[str, float]] = {}
+    errors: dict[str, list[float]] = {"base": [], "candidate": []}
+    for year in years:
+        train = [o for o in growth if o.outcome_year <= year]
+        test = [o for o in growth if o.fiscal_year == year and o.multiple is not None]
+        lines, _ = _fit_lines(train, lambda a: (1.0, a))
+        market = _fit_market_lines(train)
+        if market is None or not test:
+            continue
+        y = np.array([o.outcome for o in test])
+        base = np.abs(y - np.array([np.dot(lines[size_bucket(o.revenue)], (1.0, o.predictor)) for o in test]))
+        cand = np.abs(
+            y - np.array([np.dot(market[size_bucket(o.revenue)], (1.0, o.predictor, o.multiple or 0.0)) for o in test])
+        )
+        errors["base"].extend(base)
+        errors["candidate"].extend(cand)
+        by_year[str(year)] = {
+            "companies": len(test),
+            "base": round(float(base.mean()) * 100, 2),
+            "candidate": round(float(cand.mean()) * 100, 2),
+        }
+    pooled = {k: round(float(np.mean(v)) * 100, 3) if v else None for k, v in errors.items()}
+    wins = sum(v["candidate"] < v["base"] for v in by_year.values())
+    return {
+        "inputs": ["multiple"],
+        "observations": len(errors["base"]),
+        "coverage": round(sum(o.multiple is not None for o in growth) / len(growth), 4) if growth else None,
+        "pooled_mae_pp": pooled,
+        "years_better": f"{wins} of {len(by_year)}",
+        "passes": _passes(pooled, wins, len(by_year)),
+        "by_year": by_year,
+    }
+
+
+def compare_market_margin(margin: Sequence[Observation], years: Sequence[int]) -> dict[str, Any]:
+    """Mean absolute error (points) of the FCF margin five years on, from
+    the base-rate margin line (one per size bucket) with and without the
+    market multiple, on the company-years with a multiple; also for those
+    that aren't FCF-positive (the companies whose default target uses it)."""
+    rows = [o for o in margin if o.multiple is not None]
+
+    def predict(train: Sequence[Observation], test: Sequence[Observation], with_multiple: bool) -> np.ndarray:
+        def x(o: Observation) -> tuple[float, ...]:
+            features = margin_line_features(o.predictor)
+            return (*features, float(o.multiple or 0.0)) if with_multiple else features
+
+        out = np.empty(len(test))
+        for bucket in range(len(SIZE_EDGES) + 1):
+            tr = [o for o in train if size_bucket(o.revenue) == bucket]
+            idx = [i for i, o in enumerate(test) if size_bucket(o.revenue) == bucket]
+            coef = quantile_regression(np.array([x(o) for o in tr]), np.array([o.outcome for o in tr]), 0.5)
+            if idx:
+                out[idx] = np.array([x(test[i]) for i in idx]) @ coef
+        return out
+
+    errors: dict[str, list[float]] = {"base": [], "candidate": [], "base_negative": [], "candidate_negative": []}
+    by_year: dict[str, dict[str, float]] = {}
+    for year in years:
+        train = [o for o in rows if o.outcome_year <= year]
+        test = [o for o in rows if o.fiscal_year == year]
+        if not test:
+            continue
+        y = np.array([o.outcome for o in test])
+        base, cand = np.abs(y - predict(train, test, False)), np.abs(y - predict(train, test, True))
+        negative = np.array([o.predictor <= 0 for o in test])
+        errors["base"].extend(base)
+        errors["candidate"].extend(cand)
+        errors["base_negative"].extend(base[negative])
+        errors["candidate_negative"].extend(cand[negative])
+        by_year[str(year)] = {
+            "companies": len(test),
+            "base": round(float(base.mean()) * 100, 2),
+            "candidate": round(float(cand.mean()) * 100, 2),
+        }
+    pooled = {k: round(float(np.mean(v)) * 100, 3) if v else None for k, v in errors.items()}
+    wins = sum(v["candidate"] < v["base"] for v in by_year.values())
+    return {
+        "inputs": ["multiple"],
+        "observations": len(errors["base"]),
+        "not_fcf_positive": len(errors["base_negative"]),
+        "pooled_mae_pp": pooled,
+        "years_better": f"{wins} of {len(by_year)}",
+        "passes": _passes({"base": pooled["base"], "candidate": pooled["candidate"]}, wins, len(by_year)),
+        "by_year": by_year,
+    }
 
 
 # --- Growth (channel B) ------------------------------------------------------------------------
@@ -364,8 +467,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    growth, _ = observations(build_panel(load_frames(FRAMES_DIR)))
-    growth = attach_multiples(growth, load_public_float(FRAMES_DIR))
+    growth, margin = observations(build_panel(load_frames(FRAMES_DIR)))
+    public_float = load_public_float(FRAMES_DIR)
+    growth, margin = attach_multiples(growth, public_float), attach_multiples(margin, public_float)
+    market = {
+        "growth": compare_market_growth(growth, range(2017, 2025)),
+        "fcf_margin_5y": compare_market_margin(margin, range(2017, 2021)),
+    }
+    for name, result in market.items():
+        logger.info("market multiple, %s: %s", name, {k: result[k] for k in ("pooled_mae_pp", "years_better")})
     news = load_news_tone(NEWS_PATH) if NEWS_PATH.exists() else {}
     rows = build_rows(growth, load_short_interest(SHORT_INTEREST_DIR), ticker_map(), news, load_insider(INSIDER_DIR))
     coverage = {
@@ -374,10 +484,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     logger.info("Rows with a market multiple: %d; inputs: %s", len(rows), coverage)
     result = {
-        "description": "Rolling-origin tests of short interest, news tone and disagreement measures. "
-        "Written by python -m evaluation.signals.",
+        "description": "Rolling-origin tests of the market multiple, short interest, news tone and disagreement "
+        "measures. Written by python -m evaluation.signals.",
         "rows_with_inputs": coverage,
         "news_companies": len(news),
+        "market_multiple": market,
         **run(rows),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)

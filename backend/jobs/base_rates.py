@@ -41,6 +41,7 @@ import numpy as np
 
 from base_rates import (
     BASE_RATES_PATH,
+    MIN_REVENUE,
     SIZE_EDGES,
     BaseRateTable,
     growth_scale_features,
@@ -70,7 +71,6 @@ FRAMES_DIR = BACKEND_DIR / "data" / "frames"
 FIRST_YEAR = 2009
 FRAME_TAGS = REVENUE_PRIMARY + REVENUE_FALLBACK + OPERATING_CASH_FLOW + CAPEX + STOCK_BASED_COMP
 
-MIN_REVENUE = 1e8
 MARGIN_HORIZON = 5
 """Years ahead of the margin outcome: the 3-year revenue-weighted margin
 ending this many years after the origin, measured as `compute_fcf_profile`
@@ -243,7 +243,10 @@ class Observation:
     """The origin's fiscal year end."""
     multiple: float | None = None
     """The market multiple at the origin (`base_rates.market_multiple`),
-    when the 10-K reported a public float."""
+    when the 10-K reported a believable public float."""
+    largest_revenue: float = 0.0
+    """The largest revenue in the history up to the origin (as the app sees
+    it), which a public float is checked against (`base_rates.believable_float`)."""
 
 
 def history_years(years: dict[int, YearFacts], origin: int) -> list[int]:
@@ -295,6 +298,7 @@ def observations(panel: Panel) -> tuple[list[Observation], list[Observation]]:
                         outcome=nxt.revenue / facts.revenue - 1,
                         cik=cik,
                         end=facts.end,
+                        largest_revenue=max(revenue),
                     )
                 )
             current = _weighted_margin([years[y] for y in kept])
@@ -312,6 +316,7 @@ def observations(panel: Panel) -> tuple[list[Observation], list[Observation]]:
                         outcome=future,
                         cik=cik,
                         end=facts.end,
+                        largest_revenue=max(revenue),
                     )
                 )
     key = lambda o: (o.fiscal_year, o.revenue, o.predictor, o.outcome)
@@ -330,10 +335,14 @@ def public_float_at(rows: Sequence[tuple[str, float, str]], end: str) -> float |
 def attach_multiples(
     obs: Sequence[Observation], public_float: dict[str, list[tuple[str, float, str]]]
 ) -> list[Observation]:
+    """Each observation's market multiple, from the public float reported
+    with its origin year. A float that isn't believable against the
+    company's history up to the origin (a scaling mistake) leaves it None,
+    as the app leaves it None."""
     out = []
     for o in obs:
         pf = public_float_at(public_float.get(o.cik, ()), o.end)
-        out.append(replace(o, multiple=market_multiple(pf, o.revenue)) if pf else o)
+        out.append(replace(o, multiple=market_multiple(pf, o.revenue, o.largest_revenue)) if pf else o)
     return out
 
 
