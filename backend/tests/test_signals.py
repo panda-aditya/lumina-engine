@@ -8,6 +8,7 @@ from __future__ import annotations
 import gzip
 import json
 import math
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -123,19 +124,53 @@ def test_fetch_news_tone_resumes_and_skips(tmp_path) -> None:
     path = tmp_path / "news.json.gz"
     queries: list[str] = []
 
-    def get(query: str, end: str) -> Any:
+    def get(query: str, start: str, end: str, attempts: int = 4) -> Any:
         queries.append(query)
         if "Broken" in query:
             raise ProviderError("rate_limited", "gdelt: no answer")
         return {"timeline": [{"data": [{"date": "20240102T000000Z", "value": 2.0}]}]}
 
     companies = {"1": "Apple Inc.", "2": "Broken Widgets Corp", "3": "AES CORP"}
-    assert fetch_news_tone(path, companies, get=get, end="20241231000000") == {
+    assert fetch_news_tone(path, companies, get=get, end="20170301000000") == {
         "fetched": 1, "cached": 0, "skipped": 1, "failed": 1
     }  # fmt: skip
     assert fetch_news_tone(path, {"1": "Apple Inc."}, get=get)["cached"] == 1
     assert queries == ['"Apple"', '"Broken Widgets"']
     assert load_news_tone(path) == {"1": [("2024-01-02", 2.0)]}
+
+
+def test_news_tone_splits_a_range_gdelt_refuses(tmp_path) -> None:
+    # GDELT refuses more than about a year of a much-reported name; each half is asked for instead.
+    calls: list[tuple[str, str, int]] = []
+
+    def get(query: str, start: str, end: str, attempts: int = 4) -> Any:
+        calls.append((start, end, attempts))
+        days = (datetime.strptime(end, "%Y%m%d%H%M%S") - datetime.strptime(start, "%Y%m%d%H%M%S")).days
+        if days > 400:
+            raise ProviderError("rate_limited", "gdelt: no answer")
+        points = [{"date": start[:8] + "T000000Z", "value": 1.0}, {"date": end[:8] + "T000000Z", "value": 3.0}]
+        return {"timeline": [{"data": points}]}
+
+    path = tmp_path / "news.json.gz"
+    counts = fetch_news_tone(path, {"1": "Apple Inc."}, get=get, end="20200101000000")
+    assert counts["fetched"] == 1
+    assert calls[0] == ("20170101000000", "20200101000000", 1)  # a splittable range is not retried
+    tone = load_news_tone(path)["1"]
+    dates = [d for d, _ in tone]
+    assert dates == sorted(set(dates))  # the halves' shared days appear once
+    assert dates[0] == "2017-01-01" and dates[-1] == "2020-01-01"
+    assert all(a for _, _, a in calls)
+
+
+def test_news_tone_gives_up_on_a_short_range_gdelt_refuses(tmp_path) -> None:
+    calls: list[int] = []
+
+    def get(query: str, start: str, end: str, attempts: int = 4) -> Any:
+        calls.append(attempts)
+        raise ProviderError("rate_limited", "gdelt: no answer")
+
+    counts = fetch_news_tone(tmp_path / "n.json.gz", {"1": "Apple Inc."}, get=get, end="20170301000000")
+    assert counts["failed"] == 1 and calls == [4]
 
 
 def write_frame(directory: Path, name: str, rows: list[dict[str, Any]]) -> None:

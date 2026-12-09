@@ -401,18 +401,25 @@ def parse_tone_timeline(data: Any) -> list[tuple[str, float]]:
     return out
 
 
-def gdelt_get(query: str, end: str, *, attempts: int = 8, spacing: float = 6.0) -> Any:
+NEWS_STAMP = "%Y%m%d%H%M%S"
+# A range GDELT won't total in time is split in half, down to about four months (still daily points).
+NEWS_MIN_SPAN_DAYS = 120
+
+
+def gdelt_get(query: str, start: str, end: str, *, attempts: int = 4, spacing: float = 6.0) -> Any:
+    """One GDELT tone timeline. GDELT allows one request every 5 seconds, so each waits `spacing` first;
+    a 429, a 5xx or a timeout is retried after a longer wait."""
     params = {
         "query": f"{query} sourcelang:english",
         "mode": "timelinetone",
         "format": "json",
-        "startdatetime": NEWS_START,
+        "startdatetime": start,
         "enddatetime": end,
     }
     for attempt in range(attempts):
-        time.sleep(spacing if attempt == 0 else spacing + 10.0 * attempt)
+        time.sleep(spacing if attempt == 0 else spacing + 15.0 * attempt)
         try:
-            response = requests.get(GDELT_URL, params=params, timeout=120)
+            response = requests.get(GDELT_URL, params=params, timeout=90)
         except requests.RequestException:
             continue
         if response.status_code == 200:
@@ -425,12 +432,36 @@ def gdelt_get(query: str, end: str, *, attempts: int = 8, spacing: float = 6.0) 
     raise ProviderError("rate_limited", "gdelt: no answer")
 
 
+def tone_over(get: Any, query: str, start: datetime, end: datetime) -> tuple[list[tuple[str, float]], int]:
+    """Daily tone from `start` to `end`, and the number of requests it took. GDELT refuses a long range for
+    a much-reported name (429) while answering a year of it, so a range it won't answer is split in half
+    rather than retried, down to NEWS_MIN_SPAN_DAYS; only a range that short is retried in full."""
+    short = (end - start).days <= NEWS_MIN_SPAN_DAYS
+    try:
+        return parse_tone_timeline(
+            get(query, start.strftime(NEWS_STAMP), end.strftime(NEWS_STAMP), attempts=4 if short else 1)
+        ), 1
+    except ProviderError:
+        if short:
+            raise
+    mid = (start + (end - start) / 2).replace(hour=0, minute=0, second=0, microsecond=0)
+    left, n_left = tone_over(get, query, start, mid)
+    right, n_right = tone_over(get, query, mid, end)
+    # the day the halves meet is whole only in the right half
+    merged = dict(left)
+    merged.update(right)
+    return sorted(merged.items()), 1 + n_left + n_right
+
+
 def fetch_news_tone(
     path: Path, companies: dict[str, str], *, get: Any = gdelt_get, end: str | None = None, save_every: int = 5
 ) -> dict[str, int]:
     """CIK -> {"query", "tone": [(date, tone)]} for each company, cached in
     one file and saved as it goes, so an interrupted run resumes."""
-    end = end or datetime.now().strftime("%Y%m%d000000")
+    end_at = (
+        datetime.strptime(end, NEWS_STAMP) if end else datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    )
+    start_at = datetime.strptime(NEWS_START, NEWS_STAMP)
     cached: dict[str, Any] = {}
     if path.exists():
         with gzip.open(path, "rt", encoding="utf-8") as f:
@@ -452,11 +483,13 @@ def fetch_news_tone(
                 counts["skipped"] += 1
                 continue
             try:
-                tone = parse_tone_timeline(get(query, end))
+                tone, requests_made = tone_over(get, query, start_at, end_at)
             except ProviderError as exc:
                 counts["failed"] += 1
                 logger.warning("news %s: %s", query, exc)
                 continue
+            if requests_made > 1:
+                logger.info("news %s: split into %d requests", query, requests_made)
             cached[cik] = {"query": query, "tone": tone}
             counts["fetched"] += 1
             if counts["fetched"] % save_every == 0:
