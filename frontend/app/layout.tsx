@@ -1,24 +1,28 @@
-import type { Metadata } from "next";
-import { Inter, Roboto_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Geist_Mono, Instrument_Sans } from "next/font/google";
 import "./globals.css";
-import { ThemeProvider, THEME_INIT_SCRIPT } from "@/components/ThemeProvider";
 
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const robotoMono = Roboto_Mono({
-  variable: "--font-roboto-mono",
+// The same two faces as adityapanda.dev: Instrument Sans for words, Geist Mono for labels and figures.
+const instrumentSans = Instrument_Sans({
+  variable: "--font-instrument-sans",
   subsets: ["latin"],
   weight: ["400", "500", "600"],
 });
 
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
+  weight: ["400", "500"],
+});
+
 export const metadata: Metadata = {
-  title: "Lumina Engine",
+  title: "Lumina · Aditya Panda",
   description:
     "Free-cash-flow DCF valuations built from SEC filings, with a market-implied reverse DCF and a Monte Carlo range.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b0c0b",
 };
 
 export default function RootLayout({
@@ -27,14 +31,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${robotoMono.variable} h-full antialiased`} suppressHydrationWarning>
-      <head>
-        {/* Applies the stored/preferred theme class before first paint to avoid a flash of the wrong theme. */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
-      <body className="min-h-full flex flex-col bg-canvas text-ink">
-        <ThemeProvider>{children}</ThemeProvider>
-      </body>
+    <html lang="en" className={`${instrumentSans.variable} ${geistMono.variable} h-full antialiased`}>
+      <body className="min-h-full flex flex-col bg-canvas text-ink">{children}</body>
     </html>
   );
 }

@@ -41,8 +41,9 @@ try {
   const page = await browser.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${origin}${basePath}/`, { waitUntil: "networkidle" });
-  await page.getByText("Intrinsic value per share", { exact: false }).first().waitFor({ timeout: 20000 });
-  await page.getByText("Market Signals").waitFor();
+  await page.getByRole("heading", { level: 1, name: /is worth/ }).waitFor({ timeout: 20000 });
+  await page.getByRole("heading", { level: 2, name: /Market signals/ }).waitFor();
+  await page.locator("svg.field rect").first().waitFor();
   await page.getByText("Static snapshot").waitFor();
   await page.getByRole("radio", { name: "Inform only" }).click();
   await page.getByRole("radio", { name: "Inform only", checked: true }).waitFor();
@@ -52,7 +53,7 @@ try {
     const [first, second] = index.tickers;
     await page.getByRole("button", { name: second, exact: true }).click();
     await page.getByRole("button", { name: second, pressed: true }).waitFor();
-    await page.getByText(`(${second})`, { exact: false }).first().waitFor();
+    await page.getByText(`· ${second} ·`, { exact: false }).first().waitFor();
     if (!page.url().includes(`ticker=${second}`)) throw new Error(`address not updated: ${page.url()}`);
 
     await page.goto(`${origin}${basePath}/?ticker=${first}`, { waitUntil: "networkidle" });

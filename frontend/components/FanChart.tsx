@@ -2,7 +2,7 @@
  * components/FanChart.tsx
  *
  * Monte Carlo value-per-share distribution: a horizontal percentile-band
- * chart (P10-P90 outer, P25-P75 inner) in the near-black primary accent,
+ * chart (P10-P90 outer, P25-P75 inner) in the bone ink, the median in the accent,
  * with a dashed muted line marking the current market price (a neutral
  * fact, not a judgment, so it stays uncolored). Gridlines, axis lines and
  * tick borders are removed per the minimalist direction.
@@ -43,7 +43,7 @@ function formatCurrency(value: number): string {
 function PercentileTooltip({ active, fanChart }: { active?: boolean; fanChart: FanChartPoint[] }) {
   if (!active) return null;
   return (
-    <div className="card rounded-lg px-3 py-2 text-xs">
+    <div className="border border-border bg-canvas px-3 py-2 text-xs">
       {PERCENTILES.map((key) => (
         <div key={key} className="flex items-center justify-between gap-4 text-muted">
           <span>{key}</span>
@@ -75,8 +75,8 @@ export default function FanChart({ fanChart, currentPrice, monteCarlo, projectio
     <div className="card rounded-2xl p-6">
       <div className="flex items-baseline justify-between gap-4">
         <div>
-          <h2 className="text-sm font-semibold text-ink">Monte Carlo Value Distribution</h2>
-          <p className="mt-1 text-[11px] text-muted">
+          <h2 className="font-data text-xs font-normal uppercase tracking-[0.08em] text-muted">Monte Carlo Value Distribution</h2>
+          <p className="mt-1 text-xs text-muted">
             {monteCarlo.n_trials.toLocaleString()} scenarios of the {projectionYears}-year DCF, varying near-term growth
             (σ {formatPercent(monteCarlo.growth_sd)}), target margin (σ {formatPercent(monteCarlo.margin_sd)}), beta (σ{" "}
             {monteCarlo.beta_sd.toFixed(2)}) and terminal growth (σ {formatPercent(monteCarlo.terminal_growth_sd, 2)})
@@ -87,7 +87,7 @@ export default function FanChart({ fanChart, currentPrice, monteCarlo, projectio
             {isEstimate && <span className="text-muted">~</span>}
             {formatCurrency(animatedP50)}
           </motion.div>
-          <div className="text-[11px] text-muted">median (P50){isEstimate ? " · estimating" : ""}</div>
+          <div className="text-xs text-muted">median (P50){isEstimate ? " · estimating" : ""}</div>
         </div>
       </div>
 
@@ -145,7 +145,7 @@ export default function FanChart({ fanChart, currentPrice, monteCarlo, projectio
         </ResponsiveContainer>
       </div>
 
-      <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-muted">
+      <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted">
         {(["P10", "P25", "P75", "P90"] as const).map((key) => (
           <span key={key}>
             {key} <span className="font-data text-ink">{formatCurrency(percentileValue(fanChart, key))}</span>

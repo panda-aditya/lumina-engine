@@ -1,7 +1,7 @@
 /**
  * components/ControlPanel.tsx
  *
- * Ticker input plus the assumption sliders: near-term revenue growth,
+ * The assumption sliders (the company picker is in the Hero): near-term revenue growth,
  * target FCF margin and terminal growth, and whether stock-based
  * compensation counts as a cost.
  *
@@ -19,7 +19,7 @@
 
 "use client";
 
-import { FormEvent, useState } from "react";
+import { useState } from "react";
 import useSWR from "swr";
 import { motion } from "framer-motion";
 import { STATIC_MODE, fetchConfigStatus, fetchSnapshotIndex } from "@/lib/api";
@@ -28,8 +28,6 @@ import { formatPercent } from "@/lib/format";
 import { AssumptionInputs, ValuationResponse } from "@/types";
 
 interface ControlPanelProps {
-  ticker: string;
-  onTickerSubmit: (next: string) => void;
   values: AssumptionInputs;
   onChange: (next: AssumptionInputs) => void;
   onReset: () => void;
@@ -73,7 +71,7 @@ function VisitorKeyField({
         setDraft("");
       }}
     >
-      <label htmlFor="visitor-key" className="text-[11px] text-muted">
+      <label htmlFor="visitor-key" className="text-xs text-muted">
         No market-data key on this server. Use your own free{" "}
         <a
           className="underline hover:text-ink"
@@ -93,18 +91,18 @@ function VisitorKeyField({
           spellCheck={false}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          className="font-data w-full rounded-md border border-border bg-surface px-2 py-1 text-xs text-ink"
+          className="font-data w-full rounded-md border border-border bg-transparent px-2 py-1 text-xs text-ink"
           placeholder="your key"
         />
         <button
           type="submit"
           disabled={!valid}
-          className="rounded-md bg-ink px-2 py-1 text-xs text-canvas disabled:opacity-40"
+          className="rounded-full bg-ink px-3 py-1 text-xs text-canvas disabled:opacity-40"
         >
           Use
         </button>
       </div>
-      <span className="text-[11px] leading-snug text-muted">
+      <span className="text-xs leading-snug text-muted">
         Kept only in this browser tab and sent for each valuation; the server never stores or logs it.
       </span>
     </form>
@@ -126,7 +124,7 @@ interface SliderConfig {
 const SLIDERS: SliderConfig[] = [
   {
     key: "near_term_growth",
-    label: "Near-term Revenue Growth",
+    label: "Near-term revenue growth",
     min: -0.3,
     max: 0.8,
     step: 0.005,
@@ -141,7 +139,7 @@ const SLIDERS: SliderConfig[] = [
   },
   {
     key: "target_fcf_margin",
-    label: "Target FCF Margin",
+    label: "Target FCF margin",
     min: -0.3,
     max: 0.6,
     step: 0.005,
@@ -153,7 +151,7 @@ const SLIDERS: SliderConfig[] = [
   },
   {
     key: "terminal_growth",
-    label: "Terminal Growth",
+    label: "Terminal growth",
     min: -0.01,
     max: 0.05,
     step: 0.0025,
@@ -167,15 +165,13 @@ function StatusDot({ configured }: { configured: boolean }) {
     <span
       className="h-1.5 w-1.5 rounded-full"
       style={{
-        background: configured ? "var(--color-positive)" : "var(--color-muted)",
+        background: configured ? "var(--color-ink)" : "var(--color-border)",
       }}
     />
   );
 }
 
 export default function ControlPanel({
-  ticker,
-  onTickerSubmit,
   values,
   onChange,
   onReset,
@@ -184,13 +180,6 @@ export default function ControlPanel({
   visitorKey,
   onVisitorKeyChange,
 }: ControlPanelProps) {
-  const [draftTicker, setDraftTicker] = useState(ticker);
-  // A ticker set from outside (a link's ?ticker=) replaces the draft.
-  const [shownTicker, setShownTicker] = useState(ticker);
-  if (ticker !== shownTicker) {
-    setShownTicker(ticker);
-    setDraftTicker(ticker);
-  }
   const { data: configStatus } = useSWR(STATIC_MODE ? null : "config-status", () => fetchConfigStatus(), {
     refreshInterval: 60_000,
   });
@@ -203,26 +192,21 @@ export default function ControlPanel({
     values.terminal_growth !== 0.025 ||
     !values.treat_sbc_as_expense;
 
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    onTickerSubmit(draftTicker);
-  }
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4 }}
-      className="card hover-glow rounded-2xl p-6"
+      className="flex flex-col"
     >
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-ink">Assumptions</h2>
+        <h2 className="font-data text-xs font-normal uppercase tracking-[0.08em] text-muted">Assumptions</h2>
         {!STATIC_MODE && (
           <motion.span
             animate={{ opacity: isRecalculating ? 1 : 0.3 }}
             transition={{ duration: 0.2 }}
-            className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide"
-            style={{ color: "var(--color-accent-a)" }}
+            className="flex items-center gap-1.5 text-xs uppercase tracking-wide"
+            style={{ color: "var(--color-ink)" }}
           >
             <motion.span
               animate={isRecalculating ? { scale: [1, 1.4, 1] } : { scale: 1 }}
@@ -231,7 +215,7 @@ export default function ControlPanel({
                 repeat: isRecalculating ? Infinity : 0,
               }}
               className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: "var(--color-accent-a)" }}
+              style={{ backgroundColor: "var(--color-accent)" }}
             />
             Live
           </motion.span>
@@ -239,58 +223,7 @@ export default function ControlPanel({
       </div>
 
       {STATIC_MODE ? (
-        <div className="mt-4 flex flex-col gap-1.5">
-          <span id="company-label" className="text-xs text-muted">
-            Company
-          </span>
-          <div role="group" aria-labelledby="company-label" className="flex flex-wrap gap-1.5">
-            {(snapshotIndex?.tickers ?? []).map((t) => (
-              <button
-                key={t}
-                type="button"
-                aria-pressed={t === ticker}
-                onClick={() => onTickerSubmit(t)}
-                className={`font-data rounded-full border px-3 py-1 text-xs transition-colors ${
-                  t === ticker
-                    ? "border-transparent bg-primary text-primary-ink"
-                    : "border-border bg-canvas text-ink hover:border-[var(--color-accent-a)]"
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-1.5">
-          <label htmlFor="ticker" className="text-xs text-muted">
-            Ticker Symbol
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="ticker"
-              value={draftTicker}
-              onChange={(e) => setDraftTicker(e.target.value.toUpperCase())}
-              className="font-data min-w-0 flex-1 rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-ink outline-none transition-colors focus:border-[var(--color-accent-a)]"
-              placeholder="DDOG"
-              maxLength={10}
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-ink disabled:opacity-40"
-              disabled={!draftTicker.trim() || draftTicker.trim() === ticker}
-            >
-              Value
-            </button>
-          </div>
-          <span className="text-[11px] text-muted">Press Enter to load. CIK resolves automatically.</span>
-        </form>
-      )}
-
-      {STATIC_MODE ? (
-        <div className="mt-4 rounded-lg border border-border bg-canvas px-3 py-2.5 text-[11px] leading-snug text-muted">
+        <div className="mt-4 border-t border-b border-border py-3 text-xs leading-snug text-muted">
           <div className="font-medium uppercase tracking-wide">Static snapshot</div>
           <p className="mt-1">
             Valued at default assumptions when this site was built
@@ -299,8 +232,8 @@ export default function ControlPanel({
           </p>
         </div>
       ) : (
-        <div className="mt-4 rounded-lg border border-border bg-canvas px-3 py-2.5">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted">Backend data sources</div>
+        <div className="mt-4 border-t border-b border-border py-3">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted">Backend data sources</div>
           {configStatus ? (
             <div className="mt-2 flex flex-col gap-1.5 text-xs">
               <div className="flex items-center gap-2">
@@ -322,16 +255,14 @@ export default function ControlPanel({
           ) : (
             <div className="mt-2 text-xs text-muted">Checking…</div>
           )}
-          <p className="mt-2 text-[11px] leading-snug text-muted">
+          <p className="mt-2 text-xs leading-snug text-muted">
             The server&apos;s own keys live in the backend&apos;s <code className="font-data">.env</code> file — see{" "}
             <code className="font-data">backend/.env.example</code>.
           </p>
         </div>
       )}
 
-      <div className="mt-6 h-px w-full bg-border" />
-
-      {!resolved || !confirmed ? (
+            {!resolved || !confirmed ? (
         <p className="mt-6 text-xs text-muted">Sliders unlock once a valuation loads.</p>
       ) : (
         <div className="mt-6 flex flex-col gap-6">
@@ -345,7 +276,7 @@ export default function ControlPanel({
             return (
               <div key={slider.key}>
                 <div className="flex items-baseline justify-between">
-                  <span className="underline-hover text-sm text-ink">{slider.label}</span>
+                  <span className="text-sm text-ink">{slider.label}</span>
                   <motion.span
                     key={value}
                     initial={{ opacity: 0.4, y: -2 }}
@@ -372,8 +303,8 @@ export default function ControlPanel({
                   className="mt-3"
                   aria-label={slider.label}
                 />
-                <p className="mt-2 text-[11px] leading-snug text-muted">{slider.helpText}</p>
-                <p className="mt-0.5 text-[11px] leading-snug text-muted">{slider.defaultCaption(confirmed)}</p>
+                <p className="mt-2 text-xs leading-snug text-muted">{slider.helpText}</p>
+                <p className="mt-0.5 text-xs leading-snug text-muted">{slider.defaultCaption(confirmed)}</p>
               </div>
             );
           })}
@@ -387,20 +318,20 @@ export default function ControlPanel({
             />
             <span>
               Count stock-based compensation as a cost
-              <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+              <span className="mt-0.5 block text-xs leading-snug text-muted">
                 SBC is paid in dilution rather than cash; the model uses today&apos;s share count, so leaving it out
                 would count that cost nowhere.
               </span>
             </span>
           </label>
 
-          <div className="flex items-center justify-between text-[11px] text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 text-xs text-muted">
             <span>{confirmed.assumptions.projection_years}-year forecast (set by growth)</span>
             <button
               type="button"
               onClick={onReset}
               disabled={!isCustomized}
-              className="underline-hover text-ink disabled:cursor-default disabled:text-muted disabled:no-underline"
+              className="min-h-11 text-ink underline decoration-[var(--color-accent)] underline-offset-4 disabled:cursor-default disabled:text-muted disabled:no-underline"
             >
               Reset to company defaults
             </button>

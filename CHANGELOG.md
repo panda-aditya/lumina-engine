@@ -4,6 +4,18 @@ All notable changes to Lumina Engine are documented here. Pre-1.0 development (b
 
 ## [Unreleased]
 
+### The site's look: one site with adityapanda.dev
+
+The engine now looks like the write-up that leads to it, and links back to it.
+
+- **Design tokens** (`app/globals.css`): adityapanda.dev's look. Near-black `#0b0c0b`, bone `#ece7dc`, hairline panels instead of cards, Instrument Sans with Geist Mono for labels and figures, nothing under 12px. One accent, `#ff5a24`, kept for a heading's full stop, the section numbers, the value-vs-price chip, the median and the price, and the central sensitivity cell. No green and red; the light theme and its toggle are gone (`ThemeProvider`, `ThemeToggle` removed).
+- **Header** (`SiteHeader`): the site's mark and "Aditya Panda" link home; "/ Lumina", section pills, "← Write-up" (the project page) and "GitHub ↗".
+- **Headline** (`Hero`): a sentence, "Apple is worth $139.", with the reverse DCF as the lede ("At $349.46, the price implies revenue growth of about 15.1% a year for 10 years. The model … assumes 3.4%."), chips for value vs price, the P10–P90 range, WACC and beta, trials and the data source, and the company picker (moved here from the assumptions panel). Company names are shortened from their SEC form (`lib/format.displayName`: "COSTCO WHOLESALE CORP /NEW" → "Costco Wholesale").
+- **Distribution field** (`DistributionField`): a full-width field of pins in the site's "density" shape, the median and the price in the accent. The response carries percentiles, not trials, so the shape is a split normal fitted to P10, P50 and P90, and the caption says so.
+- **One long page**: the assumptions in a sticky aside, the analysis in numbered sections: 01 Value (the figures as the site's stats row, plus the cross-checks), 02 What the price implies, 03 Market signals, 04 Revenue, 05 From revenue to value, 06 Distribution, 07 Sensitivity; then "Next company" and the disclaimer, with links to the write-up and the code.
+- **Sensitivity grid** in one hue: the nearer a value is to the price the brighter its cell, solid at or above it; the central case is outlined in the accent.
+- Tests: `components/DistributionField.test.ts` (the median column is the peak, the price is marked, a distribution at zero still has its peak) and headline formatting in `lib/format.test.ts`; the browser smoke test checks the new headline and the field.
+
 ### Values that make sense against the market: growth spending, adjusted beta, a 10-year reverse DCF ([calibration](docs/calibration.md))
 
 On the live site every company but Nike showed a large discount to its price. Four changes, checked against market values:

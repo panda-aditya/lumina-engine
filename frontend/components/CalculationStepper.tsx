@@ -99,11 +99,11 @@ export default function CalculationStepper({
   return (
     <div className="card rounded-2xl p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-ink">Valuation Pipeline</h2>
+        <h2 className="font-data text-xs font-normal uppercase tracking-[0.08em] text-muted">Valuation Pipeline</h2>
         <motion.span
           animate={{ opacity: isEstimate ? 1 : 0 }}
           transition={{ duration: 0.2 }}
-          className="text-[11px] uppercase tracking-wide text-accent"
+          className="text-xs uppercase tracking-wide text-muted"
         >
           live estimate
         </motion.span>
@@ -113,7 +113,7 @@ export default function CalculationStepper({
         {steps.map((step) => (
           <div key={step.n} className="relative flex flex-col">
             <div className="flex items-center gap-2">
-              <span className="font-data flex h-6 w-6 items-center justify-center rounded-full border border-border bg-canvas text-[10px] text-muted">
+              <span className="font-data flex h-6 w-6 items-center justify-center rounded-full border border-border bg-canvas text-xs text-muted">
                 {step.n}
               </span>
               <span className="text-xs font-medium text-muted">{step.label}</span>
@@ -126,13 +126,13 @@ export default function CalculationStepper({
               {isEstimate && <span className="text-muted">~</span>}
               <AnimatedFigure value={step.value} format={step.format} />
             </div>
-            <p className="font-data mt-1 text-[11px] leading-snug text-muted">{step.caption}</p>
+            <p className="font-data mt-1 text-xs leading-snug text-muted">{step.caption}</p>
           </div>
         ))}
       </div>
 
       {p.balance_sheet_as_of && (
-        <p className="mt-5 text-[11px] text-muted">
+        <p className="mt-5 text-xs text-muted">
           Balance sheet as of {p.balance_sheet_as_of}
           {p.shares_as_of ? ` · shares as of ${p.shares_as_of}` : ""}.
         </p>

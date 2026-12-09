@@ -4,11 +4,9 @@
  * A DCF's headline number is acutely sensitive to the (WACC - terminal
  * growth) spread — this grid makes that sensitivity visible instead of
  * presenting the single center-case number as more certain than it is.
- * Cells are colored by how far each combination's implied value sits
- * from the current market price: green where the model would call the
- * stock undervalued under that combination, red where overvalued —
- * so the grid also visually answers "how much would my assumptions need
- * to shift for the model to agree with the market."
+ * Cells brighten as each combination's value nears the current price and
+ * turn solid at or above it, so the grid also answers "how far would the
+ * assumptions need to move for the model to agree with the market."
  *
  * Rendered as a plain CSS grid rather than a Recharts chart type — there's
  * no native heatmap primitive in Recharts, and a grid of colored cells
@@ -30,15 +28,17 @@ function formatCurrency(value: number): string {
   return `${value < 0 ? "-" : ""}$${Math.abs(value).toFixed(0)}`;
 }
 
-function cellColor(valuePerShare: number, currentPrice: number): { background: string; color: string } {
+/** One hue, by lightness: the nearer a value is to the price, the brighter the cell; at or above the price it is solid
+ * bone with dark figures. No green and red: the site has one accent, kept for the central case. */
+export function cellColor(valuePerShare: number, currentPrice: number): { background: string; color: string } {
   if (!currentPrice || !Number.isFinite(valuePerShare)) {
     return { background: "transparent", color: "var(--color-muted)" };
   }
-  const delta = (valuePerShare - currentPrice) / currentPrice;
-  const intensity = Math.min(Math.abs(delta), 1) * 0.5; // cap opacity so extreme cells stay readable
-  const hue = delta >= 0 ? "var(--color-positive)" : "var(--color-negative)";
+  const ratio = valuePerShare / currentPrice;
+  if (ratio >= 1) return { background: "var(--color-ink)", color: "var(--color-canvas)" };
+  const strength = Math.max(0, ratio) * 0.42 + 0.04;
   return {
-    background: `color-mix(in srgb, ${hue} ${(intensity * 100).toFixed(0)}%, transparent)`,
+    background: `color-mix(in srgb, var(--color-ink) ${(strength * 100).toFixed(0)}%, transparent)`,
     color: "var(--color-ink)",
   };
 }
@@ -60,23 +60,23 @@ export default function SensitivityHeatmap({
 
   return (
     <div className="card rounded-2xl p-6">
-      <h2 className="text-sm font-semibold text-ink">Sensitivity: WACC &times; Terminal Growth</h2>
-      <p className="mt-1 text-[11px] text-muted">
-        Implied value per share across nearby discount-rate and terminal-growth combinations — green where the model
-        would call the stock undervalued, red where overvalued, relative to the current price
+      <h2 className="font-data text-xs font-normal uppercase tracking-[0.08em] text-muted">Sensitivity: WACC &times; Terminal Growth</h2>
+      <p className="mt-1 text-xs text-muted">
+        Value per share across nearby discount rates (across) and terminal growth rates (down). The nearer a value is to
+        the price, the brighter its cell; solid cells are at or above the price.
       </p>
 
       <div className="mt-5 overflow-x-auto">
-        <table className="w-full border-separate border-spacing-[3px] text-xs">
+        <table className="w-full border-separate border-spacing-[2px] text-xs">
           <thead>
             <tr>
-              <th className="w-20 p-1.5 text-left text-[10px] font-normal text-muted">g \ WACC</th>
+              <th className="w-20 p-1.5 text-left text-xs font-normal text-muted">g \ WACC</th>
               {waccValues.map((w) => (
                 <th
                   key={w}
-                  className="font-data p-1.5 text-center text-[10px] font-medium"
+                  className="font-data p-1.5 text-center text-xs font-medium"
                   style={{
-                    color: Math.abs(w - centerWacc) < 1e-9 ? "var(--color-accent-a)" : "var(--color-muted)",
+                    color: Math.abs(w - centerWacc) < 1e-9 ? "var(--color-accent)" : "var(--color-muted)",
                   }}
                 >
                   {(w * 100).toFixed(1)}%
@@ -88,9 +88,9 @@ export default function SensitivityHeatmap({
             {growthValues.map((g) => (
               <tr key={g}>
                 <td
-                  className="font-data p-1.5 text-[10px] font-medium"
+                  className="font-data p-1.5 text-xs font-medium"
                   style={{
-                    color: Math.abs(g - centerTerminalGrowth) < 1e-9 ? "var(--color-accent-a)" : "var(--color-muted)",
+                    color: Math.abs(g - centerTerminalGrowth) < 1e-9 ? "var(--color-accent)" : "var(--color-muted)",
                   }}
                 >
                   {(g * 100).toFixed(1)}%
@@ -107,10 +107,10 @@ export default function SensitivityHeatmap({
                   return (
                     <td
                       key={w}
-                      className={`font-data rounded-md p-1.5 text-center ${isCenter ? "font-semibold" : ""}`}
+                      className={`font-data p-2 text-center ${isCenter ? "font-semibold" : ""}`}
                       style={{
                         ...style,
-                        boxShadow: isCenter ? "inset 0 0 0 1.5px var(--color-accent-a)" : undefined,
+                        boxShadow: isCenter ? "inset 0 0 0 2px var(--color-accent)" : undefined,
                       }}
                     >
                       {point ? formatCurrency(point.value_per_share) : "—"}
@@ -123,9 +123,9 @@ export default function SensitivityHeatmap({
         </table>
       </div>
 
-      <p className="mt-3 text-[11px] text-muted">
-        Current price: <span className="font-data text-ink">{formatCurrency(currentPrice)}</span> · highlighted cell is
-        the model&apos;s central-case assumption
+      <p className="mt-3 text-xs text-muted">
+        Price <span className="font-data text-ink">{formatCurrency(currentPrice)}</span> · the outlined cell is the
+        model&apos;s central case
       </p>
     </div>
   );

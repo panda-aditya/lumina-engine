@@ -4,8 +4,8 @@
  * The company's reported revenue history flowing into the model's forward
  * projection: its recent growth (the recency-weighted growth anchor,
  * backend `compute_growth_anchor`, from which the default growth is set
- * by base rates) and where the model takes it. Historical bars are solid, projected bars use
- * the accent color with a lighter fill, separated by a dashed line at
+ * by base rates) and where the model takes it. Reported bars are bone,
+ * projected bars the site's pin grey, separated by a dashed line at
  * "today".
  */
 
@@ -34,7 +34,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: Toolti
   const point = payload[0].payload;
   if (!point) return null;
   return (
-    <div className="card rounded-lg px-3 py-2 text-xs">
+    <div className="border border-border bg-canvas px-3 py-2 text-xs">
       <div className="text-muted">
         {point.year_label} {point.is_projected ? "(projected)" : "(actual)"}
       </div>
@@ -60,12 +60,12 @@ export default function RevenueTrajectoryChart({
     <div className="card rounded-2xl p-6">
       <div className="flex items-baseline justify-between">
         <div>
-          <h2 className="text-sm font-semibold text-ink">Revenue Trajectory</h2>
-          <p className="mt-1 text-[11px] text-muted">Reported history flowing into the model&apos;s forward projection</p>
+          <h2 className="font-data text-xs font-normal uppercase tracking-[0.08em] text-muted">Revenue Trajectory</h2>
+          <p className="mt-1 text-xs text-muted">Reported history flowing into the model&apos;s forward projection</p>
         </div>
         <div className="text-right">
           <div className="font-data text-lg font-semibold text-ink">{formatPercent(growthAnchor)}</div>
-          <div className="text-[11px] text-muted">
+          <div className="text-xs text-muted">
             recent growth (weighted) · CAGR {formatPercent(historicalRevenueCagr)}
           </div>
         </div>
@@ -96,8 +96,8 @@ export default function RevenueTrajectoryChart({
               {trajectory.map((point, i) => (
                 <Cell
                   key={i}
-                  fill={point.is_projected ? "var(--color-accent-a)" : "var(--color-ink)"}
-                  fillOpacity={point.is_projected ? 0.35 : 0.85}
+                  fill={point.is_projected ? "var(--pin-light)" : "var(--color-ink)"}
+                  fillOpacity={point.is_projected ? 0.7 : 0.9}
                 />
               ))}
             </Bar>
@@ -105,12 +105,12 @@ export default function RevenueTrajectoryChart({
         </ResponsiveContainer>
       </div>
 
-      <div className="mt-2 flex items-center gap-4 text-[11px] text-muted">
+      <div className="mt-2 flex items-center gap-4 text-xs text-muted">
         <span className="flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-sm" style={{ background: "var(--color-ink)", opacity: 0.85 }} /> Reported
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm" style={{ background: "var(--color-accent-a)", opacity: 0.5 }} /> Projected
+          <span className="h-2 w-2 rounded-sm" style={{ background: "var(--pin-light)", opacity: 0.7 }} /> Projected
         </span>
       </div>
     </div>

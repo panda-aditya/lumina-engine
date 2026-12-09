@@ -51,21 +51,21 @@ function Comparison({
   const animated = useAnimatedNumber((implied ?? 0) * 100);
   return (
     <div className="grid grid-cols-2 gap-3">
-      <div className="rounded-xl border border-border bg-canvas p-4">
-        <div className="text-[11px] uppercase tracking-wide text-muted">{label}</div>
+      <div className="border border-border p-4">
+        <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
         {implied === null ? (
           <div className="font-data mt-1 text-xl font-semibold text-negative">Out of range</div>
         ) : (
           <div className="font-data mt-1 text-3xl font-semibold text-ink">{animated.toFixed(1)}%</div>
         )}
-        <div className="mt-1 text-[11px] text-muted">{impliedCaption}</div>
+        <div className="mt-1 text-xs text-muted">{impliedCaption}</div>
       </div>
-      <div className="rounded-xl border border-border bg-canvas p-4">
-        <div className="text-[11px] uppercase tracking-wide text-muted">{referenceLabel}</div>
+      <div className="border border-border p-4">
+        <div className="text-xs uppercase tracking-wide text-muted">{referenceLabel}</div>
         <div className="font-data mt-1 text-3xl font-semibold text-ink">
           {reference === null ? "—" : formatPercent(reference)}
         </div>
-        <div className="mt-1 text-[11px] text-muted">{referenceCaption}</div>
+        <div className="mt-1 text-xs text-muted">{referenceCaption}</div>
       </div>
     </div>
   );
@@ -117,10 +117,10 @@ export default function MarketExpectations({
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card rounded-2xl p-6">
       <div className="flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-ink">What the Market Is Pricing In</h2>
-        {isEstimate && <span className="text-[11px] uppercase tracking-wide text-muted">updating…</span>}
+        <h2 className="font-data text-xs font-normal uppercase tracking-[0.08em] text-muted">What the Market Is Pricing In</h2>
+        {isEstimate && <span className="text-xs uppercase tracking-wide text-muted">updating…</span>}
       </div>
-      <p className="mt-1 text-[11px] text-muted">
+      <p className="mt-1 text-xs text-muted">
         Reverse DCF: the growth, or the margin, at which this model agrees with {ticker}&apos;s current price — each
         solved over {years} years with the other assumptions held at their current settings.
       </p>
@@ -149,7 +149,7 @@ export default function MarketExpectations({
       </div>
 
       <p className={`mt-4 text-sm font-medium ${readout.accent}`}>{readout.text}</p>
-      <p className="mt-2 text-[11px] leading-snug text-muted">
+      <p className="mt-2 text-xs leading-snug text-muted">
         A DCF can&apos;t settle what a stock is worth. This reframes the question from &quot;is the model right&quot; to
         &quot;are the market&apos;s implied assumptions plausible for this company&quot;.
       </p>

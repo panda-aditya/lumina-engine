@@ -115,8 +115,8 @@ lumina-engine/
 │   ├── requirements.txt        # runtime (ranges); requirements.lock pins them with hashes
 │   └── requirements-dev.txt    # + test, lint and audit tools; requirements-dev.lock
 ├── frontend/
-│   ├── app/                    # Next.js App Router page, layout, theme bootstrap
-│   ├── components/             # Dashboard, ControlPanel, MarketSignals, Hero, FanChart, ...
+│   ├── app/                    # Next.js App Router page, layout, design tokens
+│   ├── components/             # Dashboard, Hero, DistributionField, ControlPanel, MarketSignals, ...
 │   ├── lib/                    # API client, instant preview, number formatting (+ tests)
 │   ├── scripts/smoke.mjs       # Browser smoke test of the static site
 │   ├── hooks/                  # useDebouncedValue, useAnimatedNumber

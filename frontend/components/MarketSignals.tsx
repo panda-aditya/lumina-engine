@@ -57,8 +57,8 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card rounded-2xl p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold text-ink">Market Signals</h2>
-        <div role="radiogroup" aria-label="Market signal mode" className="flex rounded-lg border border-border text-xs">
+        <h2 className="font-data text-xs font-normal uppercase tracking-[0.08em] text-muted">Market Signals</h2>
+        <div role="radiogroup" aria-label="Market signal mode" className="flex rounded-full border border-border text-xs">
           {(["apply", "inform"] as const).map((m) => (
             <button
               key={m}
@@ -66,7 +66,7 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
               role="radio"
               aria-checked={mode === m}
               onClick={() => onModeChange(m)}
-              className={`px-3 py-1 first:rounded-l-lg last:rounded-r-lg ${
+              className={`min-h-9 px-4 first:rounded-l-full last:rounded-r-full ${
                 mode === m ? "bg-ink text-canvas" : "text-muted hover:text-ink"
               }`}
             >
@@ -75,18 +75,18 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
           ))}
         </div>
       </div>
-      <p className="mt-1 text-[11px] text-muted">
+      <p className="mt-1 text-xs text-muted">
         What the market says about this company and the economy, next to what its filings say. Only signals that
         improved forecasts in out-of-sample tests can change the valuation.
       </p>
 
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-border bg-canvas p-4">
-          <div className="text-[11px] uppercase tracking-wide text-muted">Market value / revenue</div>
+        <div className="border border-border p-4">
+          <div className="text-xs uppercase tracking-wide text-muted">Market value / revenue</div>
           <div className="font-data mt-1 text-3xl font-semibold text-ink">
             {signals.float_to_revenue === null ? "—" : `${signals.float_to_revenue.toFixed(1)}x`}
           </div>
-          <div className="mt-1 text-[11px] text-muted">
+          <div className="mt-1 text-xs text-muted">
             {signals.public_float === null
               ? "No public float in the latest 10-K, so growth uses size and recent growth only."
               : signals.float_ignored
@@ -95,8 +95,8 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
                 : `Public float ${formatCompactCurrency(signals.public_float)} on ${signals.public_float_as_of} (latest 10-K)`}
           </div>
         </div>
-        <div className="rounded-xl border border-border bg-canvas p-4">
-          <div className="text-[11px] uppercase tracking-wide text-muted">Default near-term growth</div>
+        <div className="border border-border p-4">
+          <div className="text-xs uppercase tracking-wide text-muted">Default near-term growth</div>
           <div className="font-data mt-1 text-3xl font-semibold text-ink">
             {formatPercent(
               signals.applied && signals.growth_with_market !== null
@@ -104,7 +104,7 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
                 : signals.growth_without_market,
             )}
           </div>
-          <div className="mt-1 text-[11px] text-muted">
+          <div className="mt-1 text-xs text-muted">
             {effect === null
               ? "Typical next-year growth for its size and recent growth."
               : `${formatPercent(signals.growth_without_market)} from size and recent growth; the market multiple ${
@@ -113,10 +113,10 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
           </div>
         </div>
         {erp && erpUsed !== undefined && (
-          <div className="rounded-xl border border-border bg-canvas p-4">
-            <div className="text-[11px] uppercase tracking-wide text-muted">Equity risk premium</div>
+          <div className="border border-border p-4">
+            <div className="text-xs uppercase tracking-wide text-muted">Equity risk premium</div>
             <div className="font-data mt-1 text-3xl font-semibold text-ink">{formatPercent(erpUsed)}</div>
-            <div className="mt-1 text-[11px] text-muted">
+            <div className="mt-1 text-xs text-muted">
               {erp.nowcast === null
                 ? "Fixed premium: no market-implied figure is stored."
                 : `Market-implied ${formatPercent(erp.nowcast)} (Damodaran, ${erp.published_as_of}, moved to ${
@@ -127,14 +127,14 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
         )}
       </div>
       {growthIsUserSet && (
-        <p className="mt-2 text-[11px] text-accent-c">
+        <p className="mt-2 text-xs text-accent-c">
           You set near-term growth yourself, so the mode changes only the equity risk premium.
         </p>
       )}
 
       {signals.regime.length > 0 && (
         <div className="mt-5">
-          <div className="text-[11px] uppercase tracking-wide text-muted">
+          <div className="text-xs uppercase tracking-wide text-muted">
             Market regime (context only) · percentile since 2009
           </div>
           <table className="mt-2 w-full text-sm">
@@ -157,7 +157,7 @@ export default function MarketSignals({ signals, mode, onModeChange, growthIsUse
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[11px] leading-snug text-muted">
+          <p className="mt-2 text-xs leading-snug text-muted">
             In tests on every US filer from 2017 to 2024, these readings didn&apos;t improve next-year growth forecasts,
             so they don&apos;t change the valuation. As of {signals.regime[0].as_of}.
           </p>

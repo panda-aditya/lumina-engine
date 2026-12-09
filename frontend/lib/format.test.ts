@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  displayName,
   formatCompactCurrency,
+  formatHeadlinePrice,
   formatOrdinal,
   formatPercent,
   formatPrice,
@@ -45,5 +47,27 @@ describe("format", () => {
       "101st",
       "111th",
     ]);
+  });
+});
+
+describe("headlines", () => {
+  it("rounds to whole dollars, keeping cents under $10", () => {
+    expect(formatHeadlinePrice(139.49)).toBe("$139");
+    expect(formatHeadlinePrice(1096.73)).toBe("$1,097");
+    expect(formatHeadlinePrice(4.25)).toBe("$4.25");
+    expect(formatHeadlinePrice(0)).toBe("$0");
+  });
+
+  it("turns SEC names into everyday names", () => {
+    expect(displayName("Apple Inc.")).toBe("Apple");
+    expect(displayName("AMAZON.COM, INC.")).toBe("Amazon");
+    expect(displayName("COSTCO WHOLESALE CORP /NEW")).toBe("Costco Wholesale");
+    expect(displayName("MICROSOFT CORP")).toBe("Microsoft");
+    expect(displayName("NVIDIA CORP")).toBe("NVIDIA");
+    expect(displayName("NIKE, Inc.")).toBe("NIKE");
+    expect(displayName("UBER TECHNOLOGIES, INC.")).toBe("Uber Technologies");
+    expect(displayName("Datadog, Inc.")).toBe("Datadog");
+    expect(displayName("SNOWFLAKE INC.")).toBe("Snowflake");
+    expect(displayName("Demo SaaS Co.")).toBe("Demo SaaS");
   });
 });

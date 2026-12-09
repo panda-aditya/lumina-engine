@@ -1,194 +1,236 @@
 /**
  * components/Hero.tsx
  *
- * Floating pill nav over a soft pastel gradient atmosphere, with a
- * headline that is not marketing copy — it morphs into the model's
- * actual verdict once a valuation loads (company + implied value +
- * margin of safety), in the same type treatment reserved for a tagline
- * in the idle state. The value and margin of safety come from Dashboard,
- * so the hero and the metric cards always show the same numbers.
+ * The top of the page, written like an entry on adityapanda.dev so the two
+ * read as one site: the site's header (its mark and name lead home, with the
+ * write-up and the code one click away), then a sentence for a headline
+ * ("Apple is worth $139." with the accent full stop), the reverse DCF as
+ * the lede, chips with the figures that matter, and the company picker.
+ * The value and margin of safety come from Dashboard, so the headline and
+ * the Value section always show the same numbers.
  */
 
 "use client";
 
-import { motion, AnimatePresence } from "framer-motion";
+import { FormEvent, useState } from "react";
+import useSWR from "swr";
 import { ValuationResponse } from "@/types";
 import { useAnimatedNumber } from "@/hooks/useAnimatedNumber";
-import { formatPercent, formatPrice as formatCurrency } from "@/lib/format";
-import { STATIC_MODE } from "@/lib/api";
-import ThemeToggle from "@/components/ThemeToggle";
+import { displayName, formatHeadlinePrice, formatPercent, formatPrice, formatSignedPercent } from "@/lib/format";
+import { STATIC_MODE, fetchSnapshotIndex } from "@/lib/api";
+
+export const SITE_URL = "https://adityapanda.dev";
+export const WRITE_UP_URL = "https://adityapanda.dev/projects/lumina-engine";
+export const REPO_URL = "https://github.com/panda-aditya/lumina-engine";
+
+const SECTIONS = [
+  ["value", "Value"],
+  ["trajectory", "Revenue"],
+  ["pipeline", "Pipeline"],
+  ["distribution", "Distribution"],
+  ["sensitivity", "Sensitivity"],
+] as const;
+
+export function Mark() {
+  return (
+    <span className="mark" aria-hidden="true">
+      {Array.from({ length: 9 }, (_, k) => (
+        <i key={k} />
+      ))}
+    </span>
+  );
+}
+
+/** The site's header: mark and name lead home, "/ Lumina" says where you are. */
+export function SiteHeader() {
+  return (
+    <header className="sticky top-0 z-30 border-b border-border bg-canvas/85 backdrop-blur-md">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-[var(--pad)] py-3">
+        <div className="flex items-center gap-3">
+          <a href={SITE_URL} className="flex min-h-11 items-center gap-3 no-underline" aria-label="Aditya Panda, home">
+            <Mark />
+            <b className="text-base font-semibold tracking-[-0.01em]">Aditya Panda</b>
+          </a>
+          <span className="font-data text-xs uppercase tracking-[0.08em] text-muted">/ Lumina</span>
+        </div>
+        <nav aria-label="Sections" className="order-3 flex w-full gap-1.5 overflow-x-auto md:order-none md:w-auto">
+          {SECTIONS.map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="pill shrink-0">
+              {label}
+            </a>
+          ))}
+        </nav>
+        <nav aria-label="Elsewhere" className="flex items-center gap-2">
+          <a href={WRITE_UP_URL} className="hl px-2">
+            <span aria-hidden="true">←&nbsp;</span>Write-up
+          </a>
+          <a
+            href={REPO_URL}
+            className="pill min-h-11 px-4 text-ink"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Lumina on GitHub (opens in a new tab)"
+          >
+            GitHub ↗
+          </a>
+        </nav>
+      </div>
+    </header>
+  );
+}
 
 interface HeroProps {
+  ticker: string;
+  onTickerSubmit: (next: string) => void;
   confirmed: ValuationResponse | null;
   headlineValue: number;
   marginOfSafety: number;
   isEstimate: boolean;
 }
 
-/** The reverse DCF in one line: the revenue growth the price needs, against the model's, over the same
- * 10-year window. */
+/** The reverse DCF in one line: the revenue growth the price needs, against the model's, over the same window. */
 function ImpliedGrowth({ confirmed }: { confirmed: ValuationResponse }) {
   const e = confirmed.market_expectations;
-  const strong = "font-data font-semibold text-ink";
+  const price = formatPrice(confirmed.company_current_price);
+  if (e.implied_revenue_growth === null) {
+    return (
+      <>
+        At {price}, no revenue growth between −50% and +150% a year reproduces the price at the model&apos;s margins.
+      </>
+    );
+  }
   return (
-    <p className="mx-auto mt-3 max-w-xl text-sm text-muted sm:text-base">
-      {e.implied_revenue_growth === null ? (
-        <>No revenue growth between −50% and +150% a year reproduces the price at the model&apos;s margins.</>
-      ) : (
-        <>
-          The price implies revenue growth of about{" "}
-          <span className={strong}>{formatPercent(e.implied_revenue_growth)}</span> a year for {e.window_years} years;
-          the model assumes <span className={strong}>{formatPercent(e.model_revenue_growth)}</span>.
-        </>
-      )}
-    </p>
+    <>
+      At {price}, the price implies revenue growth of about {formatPercent(e.implied_revenue_growth)} a year for{" "}
+      {e.window_years} years. The model, working from how similar companies actually grew, assumes{" "}
+      {formatPercent(e.model_revenue_growth)}.
+    </>
   );
 }
 
-export default function Hero({ confirmed, headlineValue, marginOfSafety, isEstimate }: HeroProps) {
+function CompanyPicker({ ticker, onTickerSubmit }: { ticker: string; onTickerSubmit: (next: string) => void }) {
+  const { data: snapshotIndex } = useSWR(STATIC_MODE ? "snapshot-index" : null, () => fetchSnapshotIndex());
+  const [draft, setDraft] = useState(ticker);
+  const [shown, setShown] = useState(ticker);
+  if (ticker !== shown) {
+    setShown(ticker);
+    setDraft(ticker);
+  }
+
+  if (STATIC_MODE) {
+    return (
+      <div role="group" aria-labelledby="company-label" className="flex flex-wrap items-center gap-2">
+        <span id="company-label" className="mr-2 font-data text-xs uppercase tracking-[0.08em] text-muted">
+          Company
+        </span>
+        {(snapshotIndex?.tickers ?? []).map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={t === ticker}
+            onClick={() => onTickerSubmit(t)}
+            className="pill min-h-11 px-3.5"
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    onTickerSubmit(draft);
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
+      <label htmlFor="ticker" className="mr-2 font-data text-xs uppercase tracking-[0.08em] text-muted">
+        Ticker
+      </label>
+      <input
+        id="ticker"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value.toUpperCase())}
+        className="font-data min-h-11 w-36 rounded-full border border-border bg-transparent px-4 text-sm text-ink outline-none focus:border-ink"
+        placeholder="DDOG"
+        maxLength={10}
+        spellCheck={false}
+        autoComplete="off"
+      />
+      <button type="submit" className="btn" disabled={!draft.trim() || draft.trim() === ticker}>
+        Value <span aria-hidden="true">→</span>
+      </button>
+      <span className="w-full text-xs text-muted">Any US filer. Press Enter to load; the CIK resolves itself.</span>
+    </form>
+  );
+}
+
+function dataStatus(confirmed: ValuationResponse): string {
+  const d = confirmed.demo_mode;
+  if (d.risk_free_rate && !d.financials && !d.market_data) {
+    return `Risk-free rate is a ${(confirmed.wacc.risk_free_rate * 100).toFixed(1)}% placeholder (FRED unavailable)`;
+  }
+  if (d.financials || d.market_data) {
+    return STATIC_MODE ? "Demo data: built without live data for this company" : "Demo data: live data unavailable";
+  }
+  return STATIC_MODE ? "Snapshot of SEC filings and market data" : "Live SEC filings and market data";
+}
+
+export default function Hero({ ticker, onTickerSubmit, confirmed, headlineValue, marginOfSafety, isEstimate }: HeroProps) {
   const animatedValue = useAnimatedNumber(headlineValue);
-  const animatedMargin = useAnimatedNumber(marginOfSafety * 100);
-
-  const anyDemoData = confirmed
-    ? confirmed.demo_mode.financials || confirmed.demo_mode.market_data || confirmed.demo_mode.risk_free_rate
-    : false;
-  const marginColorClass = marginOfSafety >= 0 ? "text-positive" : "text-negative";
-
-  const demoReasonMessages: Record<string, string> = {
-    no_api_key: "Demo data — no API key configured in the backend's .env",
-    rate_limited: "Demo data — Alpha Vantage rate limit reached, try again shortly",
-    premium_endpoint: "Demo data — Alpha Vantage's price endpoint needs a paid plan for this key",
-    invalid_response: "Demo data — Alpha Vantage returned an unexpected response",
-    request_failed: "Demo data — couldn't reach the live data provider",
-    fetch_failed: "Demo data — couldn't reach SEC EDGAR",
-    no_usable_facts: "Demo data — SEC EDGAR has no usable filings for this company",
-  };
-  const activeReason = confirmed?.demo_mode.market_data_reason ?? confirmed?.demo_mode.financials_reason ?? null;
-  const onlyRateIsDemo =
-    confirmed &&
-    confirmed.demo_mode.risk_free_rate &&
-    !confirmed.demo_mode.financials &&
-    !confirmed.demo_mode.market_data;
-  const demoMessage = onlyRateIsDemo
-    ? `Live filings and prices · risk-free rate is a ${(confirmed.wacc.risk_free_rate * 100).toFixed(1)}% placeholder (FRED unavailable)`
-    : STATIC_MODE
-      ? "Demo data — this site was built without live data for this company"
-      : activeReason
-        ? (demoReasonMessages[activeReason] ?? "Demo data active")
-        : "Demo data active";
-  const liveMessage = STATIC_MODE ? "Snapshot of SEC EDGAR filings + market data" : "Live SEC EDGAR + market data";
+  const p = (key: string) => confirmed?.fan_chart.find((x) => x.percentile === key)?.value_per_share ?? 0;
 
   return (
-    <div className="hero-atmosphere rounded-b-[2.5rem] px-4 pb-14 pt-5 sm:px-8 sm:pt-6">
-      <motion.nav
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-        className="pill-nav mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3"
-      >
-        <div className="flex items-center gap-2">
-          <span
-            className="inline-block h-2 w-2 rounded-full"
-            style={{
-              background: "linear-gradient(135deg, var(--color-accent-a), var(--color-accent-c))",
-            }}
-          />
-          <span className="text-sm font-semibold tracking-tight text-ink">Lumina Engine</span>
-        </div>
-        <div className="hidden items-center gap-6 text-sm text-muted sm:flex">
-          <a href="#overview" className="underline-hover transition-colors hover:text-ink">
-            Overview
-          </a>
-          <a href="#trajectory" className="underline-hover transition-colors hover:text-ink">
-            Trajectory
-          </a>
-          <a href="#pipeline" className="underline-hover transition-colors hover:text-ink">
-            Pipeline
-          </a>
-          <a href="#distribution" className="underline-hover transition-colors hover:text-ink">
-            Distribution
-          </a>
-        </div>
-        <ThemeToggle />
-      </motion.nav>
-
-      <div className="mx-auto mt-14 max-w-3xl text-center">
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1, duration: 0.4 }}
-          className="mx-auto inline-flex items-center gap-2 rounded-full border border-border bg-card-veil px-3.5 py-1.5 text-xs text-muted"
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${anyDemoData ? "bg-[var(--color-accent-c)]" : "bg-positive"}`} />
-          {anyDemoData ? demoMessage : liveMessage}
-          {confirmed && ` · Monte Carlo, ${confirmed.monte_carlo.n_trials.toLocaleString()} trials`}
-        </motion.div>
-
-        <AnimatePresence mode="wait">
-          {confirmed ? (
-            <motion.div
-              key="verdict"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.35 }}
-            >
-              <p className="mt-5 text-sm font-medium uppercase tracking-[0.14em] text-muted">
-                {confirmed.company_name ? `${confirmed.company_name} (${confirmed.ticker})` : confirmed.ticker} ·
-                intrinsic value per share
-              </p>
-              <h1 className="font-data mt-2 text-6xl font-semibold tracking-tight text-ink sm:text-7xl">
-                {isEstimate && <span className="text-muted">~</span>}
-                {formatCurrency(animatedValue)}
-              </h1>
-              <p className={`font-data mt-3 text-base font-medium sm:text-lg ${marginColorClass}`}>
-                {animatedMargin >= 0 ? "+" : ""}
-                {animatedMargin.toFixed(1)}% vs. current price of {formatCurrency(confirmed.company_current_price)}
-              </p>
-              <ImpliedGrowth confirmed={confirmed} />
-              {confirmed.price_as_of_date && (
-                <p className="mt-1.5 text-xs text-muted">
-                  {STATIC_MODE
-                    ? `Price is the daily close on ${confirmed.price_as_of_date}, the latest when this site was built.`
-                    : `Price as of ${confirmed.price_as_of_date} — Alpha Vantage's free tier reflects the latest daily close, not real-time intraday data.`}
-                </p>
-              )}
-            </motion.div>
-          ) : (
-            <motion.div
-              key="idle"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.15, duration: 0.4 }}
-            >
-              <h1 className="mt-5 text-5xl font-semibold tracking-tight text-ink sm:text-6xl">
-                Know what it&apos;s really worth.
-              </h1>
-              <p className="mx-auto mt-4 max-w-xl text-base text-muted">
-                A free-cash-flow DCF built from a company&apos;s own SEC filings, with a market-implied reverse DCF and
-                a Monte Carlo range — for US-listed operating companies.
-              </p>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25, duration: 0.4 }}
-          className="mt-7 flex items-center justify-center gap-4"
-        >
-          <a
-            href="#pipeline"
-            className="hover-glow rounded-full bg-primary px-6 py-2.5 text-sm font-medium text-primary-ink"
-          >
-            {confirmed ? "View pipeline" : STATIC_MODE ? "Pick a company below" : "Enter a ticker below"} &rarr;
-          </a>
-          <a href="#distribution" className="underline-hover text-sm font-medium text-muted hover:text-ink">
-            See distribution
-          </a>
-        </motion.div>
+    <section className="mx-auto w-full max-w-[1440px] px-[var(--pad)] pb-16 pt-20 sm:pt-28" aria-labelledby="headline">
+      {confirmed ? (
+        <>
+          <p className="kick">
+            <span>
+              <span className="n">Lumina</span> · {confirmed.ticker}
+              {confirmed.price_as_of_date ? ` · price as of ${confirmed.price_as_of_date}` : ""}
+            </span>
+          </p>
+          <h1 id="headline" className="display mt-5 max-w-[14ch] text-[clamp(46px,7vw,112px)]">
+            {displayName(confirmed.company_name || confirmed.ticker)} is worth {isEstimate && "~"}
+            {formatHeadlinePrice(animatedValue)}
+            <b>.</b>
+          </h1>
+          <p className="mt-6 max-w-[56ch] text-[clamp(16px,1.25vw,19px)] leading-normal">
+            <ImpliedGrowth confirmed={confirmed} />
+          </p>
+          <ul className="chips mt-7">
+            <li className="hi">
+              {formatSignedPercent(marginOfSafety)} vs price {formatPrice(confirmed.company_current_price)}
+            </li>
+            <li>
+              P10–P90 {formatHeadlinePrice(p("P10"))}–{formatHeadlinePrice(p("P90"))}
+            </li>
+            <li>
+              WACC {formatPercent(confirmed.wacc.wacc, 2)} · β {confirmed.wacc.beta.toFixed(2)}
+            </li>
+            <li>{confirmed.monte_carlo.n_trials.toLocaleString("en-US")} trials</li>
+            <li>{dataStatus(confirmed)}</li>
+          </ul>
+        </>
+      ) : (
+        <>
+          <p className="kick">
+            <span>
+              <span className="n">Lumina</span> · Valuation engine
+            </span>
+          </p>
+          <h1 id="headline" className="display mt-5 max-w-[14ch] text-[clamp(46px,7vw,112px)]">
+            Know what it&apos;s really worth<b>.</b>
+          </h1>
+          <p className="mt-6 max-w-[56ch] text-[clamp(16px,1.25vw,19px)] leading-normal">
+            A free-cash-flow DCF built from a company&apos;s own SEC filings, with a market-implied reverse DCF and a
+            Monte Carlo range, for US-listed operating companies.
+          </p>
+        </>
+      )}
+      <div className="mt-8">
+        <CompanyPicker ticker={ticker} onTickerSubmit={onTickerSubmit} />
       </div>
-    </div>
+    </section>
   );
 }
