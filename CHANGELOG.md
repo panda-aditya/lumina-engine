@@ -4,9 +4,9 @@ All notable changes to Lumina Engine are documented here. Pre-1.0 development (b
 
 ## [Unreleased]
 
-### News tone download: shorter pieces for much-reported names
+### News tone: dropped
 
-Run from an ordinary connection, the download managed 15 companies in 80 minutes: GDELT answers a year of Apple's news in 20 seconds but refuses the full range since 2017 (HTTP 429), and each refusal was retried eight times with growing waits before giving up. Now a range GDELT refuses is split in half instead, down to about four months, and the halves joined, keeping the whole day where two meet (`jobs.sentiment_data.tone_over`); only a range that short is retried. A company that needed splitting is logged with its number of requests. Tests: a refused range is split, not retried, with each day once; a short refused range is retried and then given up.
+Run from an ordinary connection, the download managed 15 companies in 80 minutes. GDELT answered a year of Apple's news in 20 seconds but refused the full range since 2017 (HTTP 429), and each refusal was retried eight times with growing waits. The download now splits a refused range in half instead, down to about four months, and joins the halves, keeping the whole day where two meet (`jobs.sentiment_data.tone_over`); only a range that short is retried (tests: a refused range is split, not retried, with each day once; a short refused range is retried, then given up). Even so, GDELT refused every much-reported company (Apple, Johnson & Johnson, Visa, Exxon Mobil and others) at four months, so the news-tone test was dropped: news tone is not used, and the docs say so ([sentiment.md](docs/sentiment.md)). The job and the test stay in the code.
 
 ### The site's look: one site with adityapanda.dev
 
