@@ -116,8 +116,8 @@ lumina-engine/
 │   └── requirements-dev.txt    # + test, lint and audit tools; requirements-dev.lock
 ├── frontend/
 │   ├── app/                    # Next.js App Router page, layout, design tokens
-│   ├── components/             # Dashboard, Hero, DistributionField, ControlPanel, MarketSignals, ...
-│   ├── lib/                    # API client, instant preview, number formatting (+ tests)
+│   ├── components/             # Dashboard, Hero, DistributionField, PinChart (3D), ControlPanel, MarketSignals, ...
+│   ├── lib/                    # API client, instant preview, number formatting, 3D pin charts (pins/) (+ tests)
 │   ├── scripts/smoke.mjs       # Browser smoke test of the static site
 │   ├── hooks/                  # useDebouncedValue, useAnimatedNumber
 │   └── types.ts                # Mirrors backend/schemas.py

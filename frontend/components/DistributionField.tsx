@@ -12,10 +12,19 @@
  * right widths set so that 10% of trials fall below P10 and 10% above P90.
  * The caption says so. Values may be zero or negative (a company whose
  * cash flow after stock-based pay is negative), so the scale is linear.
+ *
+ * With WebGL the field is 3D (components/PinChart.tsx): a ridge of pins whose
+ * height is that fitted density, with terraces where the real percentiles
+ * fall (the middle 80% and the middle half of trials). This flat SVG is
+ * the first paint and the version for devices without WebGL.
  */
 
 "use client";
 
+import { useMemo } from "react";
+import PinChart from "@/components/PinChart";
+import { distributionShape } from "@/lib/pins/shapes";
+import { useNarrow } from "@/lib/pins/support";
 import { FanChartPoint } from "@/types";
 
 interface DistributionFieldProps {
@@ -104,7 +113,48 @@ interface Label {
 }
 
 export default function DistributionField({ fanChart, currentPrice, nTrials, isEstimate }: DistributionFieldProps) {
+  const narrow = useNarrow();
+  const shape = useMemo(
+    () => (fanChart.length ? distributionShape(fanChart, currentPrice, narrow) : null),
+    [fanChart, currentPrice, narrow],
+  );
   if (!fanChart.length) return null;
+  const [p10, p50, p90] = ["P10", "P50", "P90"].map((k) => pct(fanChart, k));
+  const summary =
+    `Value per share across ${nTrials.toLocaleString("en-US")} trials: median ${dollars(p50)}, ` +
+    `80% between ${dollars(p10)} and ${dollars(p90)}; the price is ${dollars(currentPrice)}.`;
+  return (
+    <figure className="m-0" aria-label={summary}>
+      <PinChart
+        shape={shape}
+        name="Value distribution"
+        height="clamp(340px, 36vw, 540px)"
+        bloom
+        dim={isEstimate}
+        fallback={
+          <FlatField fanChart={fanChart} currentPrice={currentPrice} isEstimate={isEstimate} summary={summary} />
+        }
+      />
+      <figcaption className="mt-5 text-xs uppercase text-muted">
+        {nTrials.toLocaleString("en-US")} trials · height is how many land at each value, a shape fitted to their 10th,
+        50th and 90th percentiles · steps mark the middle 80% and the middle half
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The flat field: first paint, and devices without WebGL. */
+function FlatField({
+  fanChart,
+  currentPrice,
+  isEstimate,
+  summary,
+}: {
+  fanChart: FanChartPoint[];
+  currentPrice: number;
+  isEstimate: boolean;
+  summary: string;
+}) {
   const [p10, p50, p90] = ["P10", "P50", "P90"].map((k) => pct(fanChart, k));
   const { columns, at } = layoutField(p10, p50, p90, currentPrice);
   const xStep = (WIDTH - PIN_W) / (COLS - 1);
@@ -124,12 +174,8 @@ export default function DistributionField({ fanChart, currentPrice, nTrials, isE
     }
   }
 
-  const summary =
-    `Value per share across ${nTrials.toLocaleString("en-US")} trials: median ${dollars(p50)}, ` +
-    `80% between ${dollars(p10)} and ${dollars(p90)}; the price is ${dollars(currentPrice)}.`;
-
   return (
-    <figure className={`m-0 transition-opacity ${isEstimate ? "opacity-70" : ""}`}>
+    <div className={`transition-opacity ${isEstimate ? "opacity-70" : ""}`}>
       <div className="relative" style={{ paddingTop: priceOnTop ? 28 : 0 }}>
         {priceOnTop && (
           <span
@@ -139,12 +185,7 @@ export default function DistributionField({ fanChart, currentPrice, nTrials, isE
             {price.text}
           </span>
         )}
-        <svg
-          className="field block h-auto w-full"
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          role="img"
-          aria-label={summary}
-        >
+        <svg className="field block h-auto w-full" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={summary}>
           {columns.map((pins, c) =>
             pins.map((fill, r) => (
               <rect
@@ -173,9 +214,6 @@ export default function DistributionField({ fanChart, currentPrice, nTrials, isE
           ))}
         </div>
       </div>
-      <figcaption className="mt-5 text-xs uppercase text-muted">
-        {nTrials.toLocaleString("en-US")} trials · shape fitted to their 10th, 50th and 90th percentiles
-      </figcaption>
-    </figure>
+    </div>
   );
 }

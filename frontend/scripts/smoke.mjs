@@ -43,7 +43,8 @@ try {
   await page.goto(`${origin}${basePath}/`, { waitUntil: "networkidle" });
   await page.getByRole("heading", { level: 1, name: /is worth/ }).waitFor({ timeout: 20000 });
   await page.getByRole("heading", { level: 2, name: /Market signals/ }).waitFor();
-  await page.locator("svg.field rect").first().waitFor();
+  // the distribution field: 3D pins where WebGL works, the flat SVG field where it does not
+  await page.locator("canvas.pin-canvas, svg.field rect").first().waitFor();
   await page.getByText("Static snapshot").waitFor();
   await page.getByRole("radio", { name: "Inform only" }).click();
   await page.getByRole("radio", { name: "Inform only", checked: true }).waitFor();

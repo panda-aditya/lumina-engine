@@ -7,12 +7,22 @@
  * by base rates) and where the model takes it. Reported bars are bone,
  * projected bars the site's pin grey, separated by a dashed line at
  * "today".
+ *
+ * With WebGL it is drawn in 3D (components/PinChart.tsx, lib/pins/shapes.ts
+ * revenueShape): one block of pins per year, reported years bone and
+ * projected years grey, a line of accent pins at today. The Recharts bars
+ * are the version for devices without WebGL; a table carries the numbers
+ * for screen readers.
  */
 
 "use client";
 
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useMemo } from "react";
+import PinChart from "@/components/PinChart";
 import { formatCompactCurrency, formatPercent } from "@/lib/format";
+import { revenueShape } from "@/lib/pins/shapes";
+import { useNarrow } from "@/lib/pins/support";
 import { TrajectoryPoint } from "@/types";
 
 interface RevenueTrajectoryChartProps {
@@ -55,6 +65,8 @@ export default function RevenueTrajectoryChart({
 }: RevenueTrajectoryChartProps) {
   const lastHistoricalIndex = trajectory.filter((p) => !p.is_projected).length - 1;
   const todayLabel = trajectory[lastHistoricalIndex]?.year_label;
+  const narrow = useNarrow();
+  const shape = useMemo(() => revenueShape(trajectory, narrow), [trajectory, narrow]);
 
   return (
     <div className="card rounded-2xl p-6">
@@ -71,39 +83,69 @@ export default function RevenueTrajectoryChart({
         </div>
       </div>
 
-      <div className="mt-5" style={{ height: 280 }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={trajectory} margin={{ top: 8, right: 8, bottom: 8, left: 8 }}>
-            <XAxis
-              dataKey="year_label"
-              tickLine={false}
-              axisLine={false}
-              tick={{ fill: "var(--color-muted)", fontSize: 11 }}
-              interval={0}
-            />
-            <YAxis
-              tickFormatter={formatCurrency}
-              tickLine={false}
-              axisLine={false}
-              tick={{ fill: "var(--color-muted)", fontSize: 11 }}
-              width={56}
-            />
-            <Tooltip content={<CustomTooltip />} cursor={{ fill: "rgba(128,128,128,0.06)" }} />
-            {todayLabel && (
-              <ReferenceLine x={todayLabel} stroke="var(--color-muted)" strokeDasharray="4 4" strokeWidth={1} />
-            )}
-            <Bar dataKey="revenue" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={500}>
-              {trajectory.map((point, i) => (
-                <Cell
-                  key={i}
-                  fill={point.is_projected ? "var(--pin-light)" : "var(--color-ink)"}
-                  fillOpacity={point.is_projected ? 0.7 : 0.9}
-                />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+      <div className="mt-5">
+        <PinChart
+          shape={shape}
+          name="Revenue by year"
+          height="clamp(300px, 30vw, 420px)"
+          fallback={
+            <div style={{ height: 280 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={trajectory} margin={{ top: 8, right: 8, bottom: 8, left: 8 }}>
+                  <XAxis
+                    dataKey="year_label"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: "var(--color-muted)", fontSize: 11 }}
+                    interval={0}
+                  />
+                  <YAxis
+                    tickFormatter={formatCurrency}
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: "var(--color-muted)", fontSize: 11 }}
+                    width={56}
+                  />
+                  <Tooltip content={<CustomTooltip />} cursor={{ fill: "rgba(128,128,128,0.06)" }} />
+                  {todayLabel && (
+                    <ReferenceLine x={todayLabel} stroke="var(--color-muted)" strokeDasharray="4 4" strokeWidth={1} />
+                  )}
+                  <Bar dataKey="revenue" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={500}>
+                    {trajectory.map((point, i) => (
+                      <Cell
+                        key={i}
+                        fill={point.is_projected ? "var(--pin-light)" : "var(--color-ink)"}
+                        fillOpacity={point.is_projected ? 0.7 : 0.9}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          }
+        />
       </div>
+      <table className="sr-only">
+        <caption>Revenue and free cash flow by year</caption>
+        <thead>
+          <tr>
+            <th scope="col">Year</th>
+            <th scope="col">Revenue</th>
+            <th scope="col">Free cash flow</th>
+            <th scope="col">Reported or projected</th>
+          </tr>
+        </thead>
+        <tbody>
+          {trajectory.map((p) => (
+            <tr key={p.year_label}>
+              <th scope="row">{p.year_label}</th>
+              <td>{formatCompactCurrency(p.revenue)}</td>
+              <td>{p.free_cash_flow === null ? "not reported" : formatCompactCurrency(p.free_cash_flow)}</td>
+              <td>{p.is_projected ? "projected" : "reported"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
       <div className="mt-2 flex items-center gap-4 text-xs text-muted">
         <span className="flex items-center gap-1.5">
