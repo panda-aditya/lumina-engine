@@ -45,7 +45,21 @@ A [point-in-time backtest](docs/base-rates.md) measures the forecasts against wh
 
 ## Demo
 
-Screenshots go in `docs/screenshots/`; see [docs/screenshots/README.md](docs/screenshots/README.md) for what to capture.
+**Try it live:** <https://panda-aditya.github.io/lumina-engine/>. Pick any of the ten companies; each is revalued every weekday from that day's closing prices. The screenshots below show Apple on 10 December 2026.
+
+![The dashboard: Apple's value per share, the P10–P90 range from 5,000 Monte Carlo trials, and the distribution against the share price](docs/screenshots/dashboard-overview.png)
+
+**What the price implies.** The reverse DCF solves for the revenue growth and the FCF margin the share price needs, and sets each next to the model's assumption and the company's record.
+
+![Reverse DCF: the growth and margin the price implies, next to the model's assumptions](docs/screenshots/market-expectations.png)
+
+**Revenue** from the filings, flowing into the model's forward projection.
+
+![Reported revenue and the model's projection](docs/screenshots/revenue-trajectory.png)
+
+**Sensitivity** of the value per share to the discount rate and terminal growth. The glass plane is the share price.
+
+![Value per share across WACC and terminal growth, with the price as a plane](docs/screenshots/sensitivity-heatmap.png)
 
 ## Architecture
 
