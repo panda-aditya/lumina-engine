@@ -4,6 +4,10 @@ All notable changes to Lumina Engine are documented here. Pre-1.0 development (b
 
 ## [Unreleased]
 
+### Custom domain: lumina.adityapanda.dev
+
+The live site moves from `panda-aditya.github.io/lumina-engine/` to <https://lumina.adityapanda.dev/>. The workflow already takes the base path from `actions/configure-pages`, so the site is built for the domain's root without a code change. The README links the new address, and [deployment.md](docs/deployment.md) gives the DNS record, the Pages setting and the order to do them in. The old address redirects to the new one.
+
 ### News tone: dropped
 
 Run from an ordinary connection, the download managed 15 companies in 80 minutes. GDELT answered a year of Apple's news in 20 seconds but refused the full range since 2017 (HTTP 429), and each refusal was retried eight times with growing waits. The download now splits a refused range in half instead, down to about four months, and joins the halves, keeping the whole day where two meet (`jobs.sentiment_data.tone_over`); only a range that short is retried (tests: a refused range is split, not retried, with each day once; a short refused range is retried, then given up). Even so, GDELT refused every much-reported company (Apple, Johnson & Johnson, Visa, Exxon Mobil and others) at four months, so the news-tone test was dropped: news tone is not used, and the docs say so ([sentiment.md](docs/sentiment.md)). The job and the test stay in the code.

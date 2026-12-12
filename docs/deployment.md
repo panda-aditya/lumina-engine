@@ -31,6 +31,16 @@ It runs on every push to `main`, each weekday at 22:17 UTC (after the US close, 
    - a variable `SNAPSHOT_TICKERS` such as `AAPL MSFT NVDA COST`. The free key allows 25 calls a day. Each ticker uses one: its monthly price series, which gives the latest close and, with the S&P 500's series (one more call a build), the company's beta. That is about 20 tickers. The default list is in `build_snapshots.py`.
 5. **Merge to `main`**, or run the workflow from the Actions tab. The site appears at `https://<user>.github.io/<repository>/`.
 
+### Custom domain
+
+The live site is served at <https://lumina.adityapanda.dev/>. To serve it at a subdomain of your own:
+
+1. At your domain's DNS provider, add a `CNAME` record: name `lumina` (the subdomain), value `<user>.github.io`.
+2. Settings → Pages → Custom domain: enter the full name (`lumina.adityapanda.dev`) and save. GitHub checks the DNS record, then issues a certificate; once it has, tick **Enforce HTTPS**.
+3. Run the workflow again (Actions → Deploy site → Run workflow), or push to `main`. `actions/configure-pages` now reports an empty base path, so the site is built for the domain's root instead of `/<repository>/`. Until that build is published, the old one is served under `/<repository>/` on the new domain, and the `github.io` address keeps redirecting to it.
+
+The workflow deploys with GitHub Actions, so the domain is kept in the repository's Pages settings; a `CNAME` file in the repository is not used. Optionally, verify the domain under your account's Settings → Pages, so no other repository can claim the subdomain.
+
 ### Building it locally
 
 From `backend/`:

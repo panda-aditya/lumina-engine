@@ -17,7 +17,7 @@ One number is never the whole answer, so the engine also:
 
 A [point-in-time backtest](docs/base-rates.md) measures the forecasts against what actually happened, and a [calibration check](docs/calibration.md) against what the market paid: across 1,500 company-years, total model value came to 1.02 times total market value. Market sentiment enters the same way: a signal changes the valuation only if it improves that measurement out of sample. The market's own valuation of the company did, so it sets the default growth; insider trades and the market regime (credit spreads, VIX, yield curve) didn't, so the regime is shown for context only. [Results](docs/sentiment.md).
 
-**Live demo:** <https://panda-aditya.github.io/lumina-engine/>: ten companies, revalued each weekday from that day's closing prices ([how it's deployed](docs/deployment.md)). To value any other US company, run it locally ([Installation](#installation)).
+**Live demo:** <https://lumina.adityapanda.dev/>: ten companies, revalued each weekday from that day's closing prices ([how it's deployed](docs/deployment.md)). To value any other US company, run it locally ([Installation](#installation)).
 
 ## Key features
 
