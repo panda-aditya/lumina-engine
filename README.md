@@ -45,7 +45,7 @@ A [point-in-time backtest](docs/base-rates.md) measures the forecasts against wh
 
 ## Demo
 
-**Try it live:** <https://panda-aditya.github.io/lumina-engine/>. Pick any of the ten companies; each is revalued every weekday from that day's closing prices. The screenshots below show Apple on 10 December 2026.
+**Try it live:** <https://lumina.adityapanda.dev/>. Pick any of the ten companies; each is revalued every weekday from that day's closing prices. The screenshots below show Apple on 10 December 2026.
 
 ![The dashboard: Apple's value per share, the P10–P90 range from 5,000 Monte Carlo trials, and the distribution against the share price](docs/screenshots/dashboard-overview.png)
 
