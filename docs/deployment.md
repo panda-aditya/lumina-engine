@@ -35,7 +35,7 @@ It runs on every push to `main`, each weekday at 22:17 UTC (after the US close, 
 
 The live site is served at <https://lumina.adityapanda.dev/>. To serve it at a subdomain of your own:
 
-1. At your domain's DNS provider, add a `CNAME` record: name `lumina` (the subdomain), value `<user>.github.io`.
+1. At your domain's DNS provider, add a `CNAME` record: name `lumina` (the subdomain), value `<user>.github.io`. On Cloudflare, set it to **DNS only** (grey cloud): GitHub has to see the record itself to issue the HTTPS certificate.
 2. Settings → Pages → Custom domain: enter the full name (`lumina.adityapanda.dev`) and save. GitHub checks the DNS record, then issues a certificate; once it has, tick **Enforce HTTPS**.
 3. Run the workflow again (Actions → Deploy site → Run workflow), or push to `main`. `actions/configure-pages` now reports an empty base path, so the site is built for the domain's root instead of `/<repository>/`. Until that build is published, the old one is served under `/<repository>/` on the new domain, and the `github.io` address keeps redirecting to it.
 
@@ -55,7 +55,7 @@ Then from `frontend/`:
 NEXT_PUBLIC_STATIC_SNAPSHOTS=1 NEXT_PUBLIC_BASE_PATH=/lumina-engine npm run build
 ```
 
-Serve `frontend/out` under `/lumina-engine/` to view it. `npm run smoke` serves it and runs the browser smoke test that CI runs. For that test, `python -m scripts.build_snapshots --demo` is enough: it needs no key.
+Serve `frontend/out` under `/lumina-engine/` to view it. (The live site is served from its domain's root, with an empty base path; CI and this local build test it under a path, which also covers a fork deployed without a custom domain.) `npm run smoke` serves it and runs the browser smoke test that CI runs. For that test, `python -m scripts.build_snapshots --demo` is enough: it needs no key.
 
 ## Full app
 
